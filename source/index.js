@@ -4,7 +4,7 @@ let iinbin = new iinbinFunc();
 iinbin.type;
 iinbin.value;
 iinbin.methods;
-iinbin.value=document.getElementById('iin').value = '930517400001';//this is my valid iin
+iinbin.value=document.getElementById('iin').value = '930517400000';//this is invalid iin
 
 console.log(iinbin.type);
 
