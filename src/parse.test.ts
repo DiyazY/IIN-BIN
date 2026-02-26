@@ -63,28 +63,28 @@ describe("parse", () => {
 
   describe("IIN parsing", () => {
     it("parses a valid male IIN (20th century)", () => {
-      const result = parse("901123300258");
+      const result = parse("780421334966");
       expect(result.type).toBe("IIN");
-      expect(result.value).toBe("901123300258");
+      expect(result.value).toBe("780421334966");
       if (result.type === "IIN") {
         expect(result.gender).toBe("male");
-        expect(result.birthYear).toBe(1990);
-        expect(result.birthMonth).toBe(11);
-        expect(result.birthDay).toBe(23);
-        expect(result.birthDate).toEqual(new Date(Date.UTC(1990, 10, 23)));
-        expect(result.registrationNumber).toBe("0025");
+        expect(result.birthYear).toBe(1978);
+        expect(result.birthMonth).toBe(4);
+        expect(result.birthDay).toBe(21);
+        expect(result.birthDate).toEqual(new Date(Date.UTC(1978, 3, 21)));
+        expect(result.registrationNumber).toBe("3496");
       }
     });
 
     it("parses a valid female IIN (even 7th digit)", () => {
-      // 880515400375: 7th digit = 4 (even = female, 20th century)
-      const result = parse("880515400375");
+      // 900910461678: 7th digit = 4 (even = female, 20th century)
+      const result = parse("900910461678");
       expect(result.type).toBe("IIN");
       if (result.type === "IIN") {
         expect(result.gender).toBe("female");
-        expect(result.birthYear).toBe(1988);
-        expect(result.birthMonth).toBe(5);
-        expect(result.birthDay).toBe(15);
+        expect(result.birthYear).toBe(1990);
+        expect(result.birthMonth).toBe(9);
+        expect(result.birthDay).toBe(10);
       }
     });
 
@@ -157,7 +157,7 @@ describe("parse", () => {
 
 describe("isValid", () => {
   it("returns true for valid IIN", () => {
-    expect(isValid("901123300258")).toBe(true);
+    expect(isValid("780421334966")).toBe(true);
   });
 
   it("returns true for valid BIN", () => {
@@ -183,7 +183,7 @@ describe("isValid", () => {
 
 describe("validate", () => {
   it("returns null for valid IIN", () => {
-    expect(validate("901123300258")).toBeNull();
+    expect(validate("780421334966")).toBeNull();
   });
 
   it("returns null for valid BIN", () => {

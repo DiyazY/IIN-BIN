@@ -115,7 +115,7 @@ function getLegalEntityAttribute(
  *
  * @example
  * ```ts
- * const result = parse("901123300258");
+ * const result = parse("780421334966");
  * if (result.type === "IIN") {
  *   console.log(result.gender);    // "male"
  *   console.log(result.birthDate); // Date object
@@ -180,7 +180,7 @@ export function parse(value: string): ParseResult {
  *
  * @example
  * ```ts
- * isValid("901123300258"); // true
+ * isValid("780421334966"); // true
  * isValid("000000000000"); // false
  * ```
  */
