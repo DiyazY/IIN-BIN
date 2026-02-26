@@ -27,21 +27,21 @@ npm install iin-bin
 ```ts
 import { parse } from "iin-bin";
 
-const result = parse("930517400001");
+const result = parse("780421334966");
 
 if (result.type === "IIN") {
-  result.gender;             // "male"
-  result.birthDate;          // Date(1990-11-23)
-  result.birthYear;          // 1990
-  result.birthMonth;         // 11
-  result.birthDay;           // 23
-  result.registrationNumber; // "0025"
+  result.gender; // "male"
+  result.birthDate; // Date(1978-04-21)
+  result.birthYear; // 1978
+  result.birthMonth; // 4
+  result.birthDay; // 21
+  result.registrationNumber; // "3496"
 }
 
 if (result.type === "BIN") {
-  result.registrationYear;    // 14
-  result.registrationMonth;   // 12
-  result.legalEntityType;     // "resident"
+  result.registrationYear; // 14
+  result.registrationMonth; // 12
+  result.legalEntityType; // "resident"
   result.legalEntityAttribute; // "head-office"
 }
 ```
@@ -51,12 +51,12 @@ if (result.type === "BIN") {
 ```ts
 import { isValid, validate } from "iin-bin";
 
-isValid("930517400001"); // true
+isValid("780421334966"); // true
 isValid("000000000000"); // false
 
 const error = validate("123");
 if (error) {
-  error.code;    // "INVALID_LENGTH"
+  error.code; // "INVALID_LENGTH"
   error.message; // "Expected 12 digits, got 3"
 }
 ```
@@ -79,13 +79,13 @@ Returns `null` if valid, or an `IINBINError` with a descriptive `code` and `mess
 
 ### Error codes
 
-| Code | Description |
-|------|-------------|
-| `INVALID_LENGTH` | Not exactly 12 characters |
-| `INVALID_CHARACTERS` | Contains non-digit characters |
-| `INVALID_CHECKSUM` | Fails control number verification |
-| `INVALID_DATE` | IIN contains an impossible date |
-| `INVALID_STRUCTURE` | Unexpected digit values in structural positions |
+| Code                 | Description                                     |
+| -------------------- | ----------------------------------------------- |
+| `INVALID_LENGTH`     | Not exactly 12 characters                       |
+| `INVALID_CHARACTERS` | Contains non-digit characters                   |
+| `INVALID_CHECKSUM`   | Fails control number verification               |
+| `INVALID_DATE`       | IIN contains an impossible date                 |
+| `INVALID_STRUCTURE`  | Unexpected digit values in structural positions |
 
 ### Types
 
@@ -106,8 +106,18 @@ type BINData = {
   type: "BIN";
   registrationYear: number;
   registrationMonth: number;
-  legalEntityType: "resident" | "non-resident" | "individual-entrepreneur" | "reserved";
-  legalEntityAttribute: "head-office" | "branch-office" | "representative-office" | "isolated-structural-unit" | "peasant-farming" | null;
+  legalEntityType:
+    | "resident"
+    | "non-resident"
+    | "individual-entrepreneur"
+    | "reserved";
+  legalEntityAttribute:
+    | "head-office"
+    | "branch-office"
+    | "representative-office"
+    | "isolated-structural-unit"
+    | "peasant-farming"
+    | null;
 };
 ```
 
