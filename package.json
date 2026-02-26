@@ -1,36 +1,54 @@
 {
-  "name": "IIN-BIN",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "iin-bin",
+  "version": "2.0.0",
+  "description": "Validate and parse Kazakhstan IIN (Individual Identification Number) and BIN (Business Identification Number)",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "start": "webpack-dev-server",
-    "build": "webpack"
+    "build": "tsup",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "prepublishOnly": "npm run build"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/DiyazY/IIN-BIN.git"
   },
   "keywords": [
-    "js",
     "iin",
     "bin",
-    "kazakhstan"
+    "kazakhstan",
+    "validation",
+    "parser",
+    "identification-number"
   ],
   "author": "Diyaz",
-  "license": "ISC",
+  "license": "MIT",
   "bugs": {
     "url": "https://github.com/DiyazY/IIN-BIN/issues"
   },
-  "homepage": "https://github.com/DiyazY/IIN-BIN",
+  "homepage": "https://github.com/DiyazY/IIN-BIN#readme",
   "devDependencies": {
-    "html-webpack-plugin": "^2.29.0",
-    "pug": "^2.0.0-rc.2",
-    "pug-loader": "^2.3.0",
-    "webpack": "^3.4.1",
-    "webpack-dev-server": "^2.5.1",
-    "webpack-preset": "^0.2.0",
-    "webpack-preset-babel": "^0.2.0",
-    "webpack-preset-babel-stage-3": "^0.2.0"
+    "tsup": "^8.0.0",
+    "typescript": "^5.4.0",
+    "vitest": "^2.0.0"
   }
 }
