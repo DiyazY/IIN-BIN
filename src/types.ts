@@ -19,17 +19,44 @@ export type LegalEntityAttribute =
   | "isolated-structural-unit"
   | "peasant-farming";
 
-/** Parsed result for an IIN (individual) */
-export interface IINData {
+/**
+ * Residency marker derived from the 7th digit of an IIN:
+ * - `"resident"` — 1–6, the digit encodes century and gender
+ * - `"foreign"`  — 0, issued to foreign citizens
+ * - `"unknown"`  — 7–9, not documented; still a valid IIN
+ */
+export type Residency = "resident" | "foreign" | "unknown";
+
+interface IINBase {
   value: string;
   type: "IIN";
-  gender: Gender;
-  birthDate: Date;
-  birthYear: number;
-  birthMonth: number;
-  birthDay: number;
   registrationNumber: string;
 }
+
+/**
+ * IIN with a 7th digit of 1–6.
+ *
+ * The decoded fields are informational only: since government decree
+ * №853 (26.08.2013) IIN digits are not required to match the holder's
+ * real birth date or gender. Birth fields are `null` when the encoded
+ * date does not exist (e.g. month 13).
+ */
+export interface ResidentIINData extends IINBase {
+  residency: "resident";
+  gender: Gender;
+  birthDate: Date | null;
+  birthYear: number | null;
+  birthMonth: number | null;
+  birthDay: number | null;
+}
+
+/** IIN with a 7th digit of 0 (foreign citizen) or 7–9 (undocumented). No personal data is decoded. */
+export interface NonResidentIINData extends IINBase {
+  residency: "foreign" | "unknown";
+}
+
+/** Parsed result for an IIN (individual) */
+export type IINData = ResidentIINData | NonResidentIINData;
 
 /** Parsed result for a BIN (business) */
 export interface BINData {
@@ -52,7 +79,6 @@ export class IINBINError extends Error {
       | "INVALID_LENGTH"
       | "INVALID_CHARACTERS"
       | "INVALID_CHECKSUM"
-      | "INVALID_DATE"
       | "INVALID_STRUCTURE",
   ) {
     super(message);

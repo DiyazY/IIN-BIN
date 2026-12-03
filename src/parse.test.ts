@@ -1,6 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { parse, isValid, validate } from "./parse";
 import { IINBINError } from "./types";
+import type { ParseResult, ResidentIINData } from "./types";
+
+function assertResident(r: ParseResult): asserts r is ResidentIINData {
+  if (r.type !== "IIN" || r.residency !== "resident") {
+    throw new Error(`expected a resident IIN, got ${JSON.stringify(r)}`);
+  }
+}
 
 describe("parse", () => {
   describe("validation", () => {
@@ -66,50 +73,106 @@ describe("parse", () => {
       const result = parse("780421334966");
       expect(result.type).toBe("IIN");
       expect(result.value).toBe("780421334966");
-      if (result.type === "IIN") {
-        expect(result.gender).toBe("male");
-        expect(result.birthYear).toBe(1978);
-        expect(result.birthMonth).toBe(4);
-        expect(result.birthDay).toBe(21);
-        expect(result.birthDate).toEqual(new Date(Date.UTC(1978, 3, 21)));
-        expect(result.registrationNumber).toBe("3496");
-      }
+      assertResident(result);
+      expect(result.gender).toBe("male");
+      expect(result.birthYear).toBe(1978);
+      expect(result.birthMonth).toBe(4);
+      expect(result.birthDay).toBe(21);
+      expect(result.birthDate).toEqual(new Date(Date.UTC(1978, 3, 21)));
+      expect(result.registrationNumber).toBe("3496");
     });
 
     it("parses a valid female IIN (even 7th digit)", () => {
       // 900910461678: 7th digit = 4 (even = female, 20th century)
       const result = parse("900910461678");
       expect(result.type).toBe("IIN");
-      if (result.type === "IIN") {
-        expect(result.gender).toBe("female");
-        expect(result.birthYear).toBe(1990);
-        expect(result.birthMonth).toBe(9);
-        expect(result.birthDay).toBe(10);
-      }
+      assertResident(result);
+      expect(result.gender).toBe("female");
+      expect(result.birthYear).toBe(1990);
+      expect(result.birthMonth).toBe(9);
+      expect(result.birthDay).toBe(10);
     });
 
     it("detects 21st century birth (7th digit = 5)", () => {
       // 050101500139: 7th digit = 5 (odd = male, 21st century)
       const result = parse("050101500139");
       expect(result.type).toBe("IIN");
-      if (result.type === "IIN") {
-        expect(result.birthYear).toBe(2005);
-        expect(result.birthMonth).toBe(1);
-        expect(result.birthDay).toBe(1);
-        expect(result.gender).toBe("male");
-      }
+      assertResident(result);
+      expect(result.birthYear).toBe(2005);
+      expect(result.birthMonth).toBe(1);
+      expect(result.birthDay).toBe(1);
+      expect(result.gender).toBe("male");
     });
 
     it("detects 19th century birth (7th digit = 2)", () => {
       // 990101200106: 7th digit = 2 (even = female, 19th century)
       const result = parse("990101200106");
       expect(result.type).toBe("IIN");
+      assertResident(result);
+      expect(result.birthYear).toBe(1899);
+      expect(result.birthMonth).toBe(1);
+      expect(result.birthDay).toBe(1);
+      expect(result.gender).toBe("female");
+    });
+  });
+
+  describe("IIN residency", () => {
+    it("marks IINs with 7th digit 1-6 as resident", () => {
+      const result = parse("780421334966");
+      expect(result.type).toBe("IIN");
       if (result.type === "IIN") {
-        expect(result.birthYear).toBe(1899);
-        expect(result.birthMonth).toBe(1);
-        expect(result.birthDay).toBe(1);
-        expect(result.gender).toBe("female");
+        expect(result.residency).toBe("resident");
       }
+    });
+
+    it("parses a foreign-citizen IIN (7th digit = 0) without personal data", () => {
+      // Example from issue #2
+      const result = parse("850315010007");
+      expect(result.type).toBe("IIN");
+      if (result.type === "IIN") {
+        expect(result.residency).toBe("foreign");
+        expect(result.registrationNumber).toBe("1000");
+        expect(result).not.toHaveProperty("gender");
+        expect(result).not.toHaveProperty("birthDate");
+      }
+    });
+
+    it.each(["031215700002", "880611800005", "770101900006"])(
+      "accepts IIN %s with undocumented 7th digit (7-9) as unknown residency",
+      (value) => {
+        const result = parse(value);
+        expect(result.type).toBe("IIN");
+        if (result.type === "IIN") {
+          expect(result.residency).toBe("unknown");
+          expect(result).not.toHaveProperty("gender");
+        }
+      },
+    );
+
+    it("still rejects a foreign IIN with a wrong checksum", () => {
+      expect(() => parse("850315010008")).toThrow("Invalid checksum");
+    });
+  });
+
+  describe("IIN with a date that does not exist", () => {
+    // Since decree №853 (26.08.2013) the IIN digits are not required to
+    // match personal data, so a non-existent date is not a validation error.
+    it("accepts month 13 and returns null birth fields", () => {
+      const result = parse("911301300009");
+      expect(result.type).toBe("IIN");
+      assertResident(result);
+      expect(result.gender).toBe("male");
+      expect(result.birthDate).toBeNull();
+      expect(result.birthYear).toBeNull();
+      expect(result.birthMonth).toBeNull();
+      expect(result.birthDay).toBeNull();
+    });
+
+    it("accepts February 30 and returns a null birth date", () => {
+      const result = parse("900230400005");
+      assertResident(result);
+      expect(result.gender).toBe("female");
+      expect(result.birthDate).toBeNull();
     });
   });
 
@@ -164,6 +227,14 @@ describe("isValid", () => {
     expect(isValid("141240011786")).toBe(true);
   });
 
+  it("returns true for a foreign-citizen IIN (issue #2)", () => {
+    expect(isValid("850315010007")).toBe(true);
+  });
+
+  it("returns true for an IIN whose date does not exist", () => {
+    expect(isValid("911301300009")).toBe(true);
+  });
+
   it("returns false for invalid checksum", () => {
     expect(isValid("930517400000")).toBe(false);
   });
@@ -188,6 +259,10 @@ describe("validate", () => {
 
   it("returns null for valid BIN", () => {
     expect(validate("141240011786")).toBeNull();
+  });
+
+  it("returns null for a foreign-citizen IIN (issue #2)", () => {
+    expect(validate("850315010007")).toBeNull();
   });
 
   it("returns error for invalid length", () => {

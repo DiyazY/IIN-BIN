@@ -6,6 +6,7 @@ import type {
   IINData,
   BINData,
   ParseResult,
+  Residency,
 } from "./types";
 import { IINBINError } from "./types";
 
@@ -41,37 +42,59 @@ function getGender(seventhDigit: number): Gender {
   return seventhDigit % 2 === 1 ? "male" : "female";
 }
 
-function getBirthCentury(seventhDigit: number): number {
-  if (seventhDigit === 1 || seventhDigit === 2) return 18;
-  if (seventhDigit === 3 || seventhDigit === 4) return 19;
-  if (seventhDigit === 5 || seventhDigit === 6) return 20;
-  throw new IINBINError(
-    `Invalid 7th digit for IIN: ${seventhDigit}. Expected 1-6`,
-    "INVALID_STRUCTURE",
-  );
+function getResidency(seventhDigit: number): Residency {
+  if (seventhDigit >= 1 && seventhDigit <= 6) return "resident";
+  if (seventhDigit === 0) return "foreign";
+  return "unknown";
 }
 
-function parseBirthDate(value: string, seventhDigit: number): Date {
-  const century = getBirthCentury(seventhDigit);
-  const year = century * 100 + parseInt(value.substring(0, 2), 10);
+/** Century prefix for a resident IIN (7th digit 1–6): 1-2 → 18, 3-4 → 19, 5-6 → 20. */
+function getBirthCentury(seventhDigit: number): number {
+  return 17 + Math.ceil(seventhDigit / 2);
+}
+
+/**
+ * Decode the encoded birth date, or `null` if it does not exist.
+ * A non-existent date is not an error: IIN digits are not required
+ * to match personal data (decree №853, 26.08.2013).
+ */
+function decodeBirthDate(value: string, seventhDigit: number): Date | null {
+  const year =
+    getBirthCentury(seventhDigit) * 100 + parseInt(value.substring(0, 2), 10);
   const month = parseInt(value.substring(2, 4), 10);
   const day = parseInt(value.substring(4, 6), 10);
 
   const date = new Date(Date.UTC(year, month - 1, day));
 
-  // Validate the date is real (catches things like month 13, day 32)
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
-    throw new IINBINError(
-      `Invalid birth date: ${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
-      "INVALID_DATE",
-    );
+  // Date.UTC rolls over invalid values (month 13, Feb 30) — detect that
+  const exists =
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day;
+
+  return exists ? date : null;
+}
+
+function parseIIN(value: string, seventhDigit: number): IINData {
+  const registrationNumber = value.substring(7, 11);
+  const residency = getResidency(seventhDigit);
+
+  if (residency !== "resident") {
+    return { value, type: "IIN", residency, registrationNumber };
   }
 
-  return date;
+  const birthDate = decodeBirthDate(value, seventhDigit);
+  return {
+    value,
+    type: "IIN",
+    residency,
+    gender: getGender(seventhDigit),
+    birthDate,
+    birthYear: birthDate ? birthDate.getUTCFullYear() : null,
+    birthMonth: birthDate ? birthDate.getUTCMonth() + 1 : null,
+    birthDay: birthDate ? birthDate.getUTCDate() : null,
+    registrationNumber,
+  };
 }
 
 function getLegalEntityType(fifthDigit: number): LegalEntityType {
@@ -143,19 +166,7 @@ export function parse(value: string): ParseResult {
   const type = determineType(digits[4]);
 
   if (type === "IIN") {
-    const seventhDigit = digits[6];
-    const birthDate = parseBirthDate(value, seventhDigit);
-
-    return {
-      value,
-      type: "IIN",
-      gender: getGender(seventhDigit),
-      birthDate,
-      birthYear: birthDate.getUTCFullYear(),
-      birthMonth: birthDate.getUTCMonth() + 1,
-      birthDay: birthDate.getUTCDate(),
-      registrationNumber: value.substring(7, 11),
-    } satisfies IINData;
+    return parseIIN(value, digits[6]);
   }
 
   // BIN
