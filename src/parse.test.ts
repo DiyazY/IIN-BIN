@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { parse, isValid, validate } from "./parse";
 import { IINBINError } from "./types";
 import type { ParseResult, ResidentIINData } from "./types";
@@ -35,6 +35,15 @@ describe("parse", () => {
       },
     );
 
+    it("names the received type in the INVALID_TYPE message", () => {
+      expect(() => parse(null as unknown as string)).toThrow(
+        "Expected a string, got null",
+      );
+      expect(() => parse(123 as unknown as string)).toThrow(
+        "Expected a string, got number",
+      );
+    });
+
     it("rejects non-numeric characters", () => {
       expect(() => parse("93051740000a")).toThrow(IINBINError);
       expect(() => parse("93051740000a")).toThrow(
@@ -43,12 +52,12 @@ describe("parse", () => {
     });
 
     it("rejects values with spaces", () => {
-      expect(() => parse("930517 00001")).toThrow(IINBINError);
+      expect(() => parse("930517 40000")).toThrow(IINBINError);
     });
 
     it("rejects invalid checksum", () => {
-      expect(() => parse("930517400000")).toThrow(IINBINError);
-      expect(() => parse("930517400000")).toThrow("Invalid checksum");
+      expect(() => parse("930517400001")).toThrow(IINBINError);
+      expect(() => parse("930517400001")).toThrow("Invalid checksum");
     });
 
     it("error has correct code for length", () => {
@@ -64,7 +73,7 @@ describe("parse", () => {
     });
 
     it("error has correct code for checksum", () => {
-      expect(() => parse("930517400000")).toThrow(
+      expect(() => parse("930517400001")).toThrow(
         expect.objectContaining({ name: "IINBINError", code: "INVALID_CHECKSUM" }),
       );
     });
@@ -139,7 +148,7 @@ describe("parse", () => {
 
     it("parses a foreign-citizen IIN (7th digit = 0) without personal data", () => {
       // Example from issue #2
-      expect(parse("850315010007")).toEqual({
+      expect(parse("850315010007")).toStrictEqual({
         value: "850315010007",
         type: "IIN",
         residency: "foreign",
@@ -154,7 +163,7 @@ describe("parse", () => {
     ])(
       "accepts IIN %s with undocumented 7th digit (7-9) as unknown residency",
       (value, registrationNumber) => {
-        expect(parse(value)).toEqual({
+        expect(parse(value)).toStrictEqual({
           value,
           type: "IIN",
           residency: "unknown",
@@ -190,6 +199,12 @@ describe("parse", () => {
       expect(result.birthYear).toBeNull();
       expect(result.birthMonth).toBeNull();
       expect(result.birthDay).toBeNull();
+    });
+
+    it("accepts month 00 and returns a null birth date", () => {
+      const result = parse("900001300003");
+      assertResident(result);
+      expect(result.birthDate).toBeNull();
     });
 
     it("uses the decoded century for leap years: 1900-02-29 does not exist", () => {
@@ -247,6 +262,20 @@ describe("parse", () => {
   });
 });
 
+describe("unexpected errors", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("isValid and validate rethrow errors that are not IINBINError", () => {
+    vi.spyOn(RegExp.prototype, "test").mockImplementation(() => {
+      throw new Error("boom");
+    });
+    expect(() => isValid("930517400000")).toThrow("boom");
+    expect(() => validate("930517400000")).toThrow("boom");
+  });
+});
+
 describe("isValid", () => {
   it("returns true for valid IIN", () => {
     expect(isValid("780421334966")).toBe(true);
@@ -264,6 +293,11 @@ describe("isValid", () => {
     expect(isValid("911301300009")).toBe(true);
   });
 
+  it("returns true for all zeros: it passes the checksum and reads as a foreign IIN", () => {
+    // Placeholder-looking, but structurally valid; rejecting it is up to the app
+    expect(isValid("000000000000")).toBe(true);
+  });
+
   it.each(["031215700002", "880611800005", "770101900006"])(
     "returns true for IIN %s with 7th digit 7-9",
     (value) => {
@@ -272,7 +306,7 @@ describe("isValid", () => {
   );
 
   it("returns false for invalid checksum", () => {
-    expect(isValid("930517400000")).toBe(false);
+    expect(isValid("930517400001")).toBe(false);
   });
 
   it("returns false for wrong length", () => {
@@ -322,7 +356,7 @@ describe("validate", () => {
   });
 
   it("returns error for invalid checksum", () => {
-    const err = validate("930517400000");
+    const err = validate("930517400001");
     expect(err).toBeInstanceOf(IINBINError);
     expect(err!.code).toBe("INVALID_CHECKSUM");
   });
