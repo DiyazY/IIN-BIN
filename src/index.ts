@@ -5,6 +5,9 @@ export type {
   LegalEntityType,
   LegalEntityAttribute,
   IINData,
+  ResidentIINData,
+  NonResidentIINData,
+  Residency,
   BINData,
   ParseResult,
 } from "./types";

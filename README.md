@@ -8,7 +8,7 @@ Validate and parse Kazakhstan **IIN** (Individual Identification Number) and **B
 
 - Full checksum validation (two-stage mod-11 algorithm)
 - Automatic IIN vs BIN detection
-- **IIN**: extracts gender, birth date, registration number
+- **IIN**: detects foreign-citizen IINs; extracts gender, birth date, registration number
 - **BIN**: extracts registration date, legal entity type, structural attribute
 - TypeScript-first with full type definitions
 - Zero dependencies
@@ -30,13 +30,19 @@ import { parse } from "iin-bin";
 const result = parse("780421334966");
 
 if (result.type === "IIN") {
-  result.gender; // "male"
-  result.birthDate; // Date(1978-04-21)
-  result.birthYear; // 1978
-  result.birthMonth; // 4
-  result.birthDay; // 21
+  result.residency; // "resident" | "foreign" | "unknown"
   result.registrationNumber; // "3496"
+
+  if (result.residency === "resident") {
+    result.gender; // "male"
+    result.birthDate; // Date(1978-04-21) — or null if the encoded date does not exist
+    result.birthYear; // 1978
+    result.birthMonth; // 4
+    result.birthDay; // 21
+  }
 }
+
+parse("850315010007"); // { type: "IIN", residency: "foreign", registrationNumber: "1000", ... }
 
 if (result.type === "BIN") {
   result.registrationYear; // 14
@@ -61,6 +67,24 @@ if (error) {
 }
 ```
 
+## What is validated — and what isn't
+
+An IIN/BIN is **valid** when it has 12 digits and passes the mod-11 checksum. That is the only check.
+
+The decoded IIN fields (gender, birth date) are **informational only**. Since government decree №853 (26.08.2013) the IIN digits are not required to match the holder's real data, and a mismatch is not an error. So:
+
+- IINs with a non-existent encoded date (e.g. month 13) are valid; their birth fields are `null`.
+- IINs of foreign citizens (7th digit `0`) are valid and carry no gender or birth date.
+- IINs with an undocumented 7th digit (`7`–`9`) are valid, with `residency: "unknown"`.
+
+Don't use the decoded fields to check someone's identity.
+
+| 7th digit | `residency`  | Decoded fields                          |
+| --------- | ------------ | --------------------------------------- |
+| 1–6       | `"resident"` | gender, birth date (century from digit) |
+| 0         | `"foreign"`  | —                                       |
+| 7–9       | `"unknown"`  | —                                       |
+
 ## API
 
 ### `parse(value: string): ParseResult`
@@ -84,20 +108,29 @@ Returns `null` if valid, or an `IINBINError` with a descriptive `code` and `mess
 | `INVALID_LENGTH`     | Not exactly 12 characters                       |
 | `INVALID_CHARACTERS` | Contains non-digit characters                   |
 | `INVALID_CHECKSUM`   | Fails control number verification               |
-| `INVALID_DATE`       | IIN contains an impossible date                 |
 | `INVALID_STRUCTURE`  | Unexpected digit values in structural positions |
 
 ### Types
 
 ```ts
-type IINData = {
+type IINData = ResidentIINData | NonResidentIINData;
+
+type ResidentIINData = {
   value: string;
   type: "IIN";
+  residency: "resident";
   gender: "male" | "female";
-  birthDate: Date;
-  birthYear: number;
-  birthMonth: number;
-  birthDay: number;
+  birthDate: Date | null; // null when the encoded date does not exist
+  birthYear: number | null;
+  birthMonth: number | null;
+  birthDay: number | null;
+  registrationNumber: string;
+};
+
+type NonResidentIINData = {
+  value: string;
+  type: "IIN";
+  residency: "foreign" | "unknown";
   registrationNumber: string;
 };
 
@@ -120,6 +153,18 @@ type BINData = {
     | null;
 };
 ```
+
+## Migrating from 2.x to 3.0
+
+- **Foreign-citizen IINs are now valid.** `parse`, `isValid` and `validate` accept a 7th digit of `0` (and `7`–`9`) instead of failing with `INVALID_STRUCTURE`.
+- **IIN results have a `residency` field.** Narrow on it before reading personal fields:
+  ```ts
+  if (result.type === "IIN" && result.residency === "resident") {
+    result.gender;
+  }
+  ```
+- **Birth fields can be `null`.** An IIN whose encoded date does not exist is valid; `birthDate`, `birthYear`, `birthMonth` and `birthDay` are `null`.
+- **`INVALID_DATE` was removed** from the error codes, since it is no longer thrown.
 
 ## Development
 

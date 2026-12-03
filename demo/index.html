@@ -172,6 +172,7 @@
       <button onclick="tryExample('780421334966')">780421334966 (IIN)</button>
       <button onclick="tryExample('141240011786')">141240011786 (BIN)</button>
       <button onclick="tryExample('900910461678')">900910461678 (IIN)</button>
+      <button onclick="tryExample('850315010007')">850315010007 (foreign IIN)</button>
     </div>
 
     <div class="result hidden" id="result">
@@ -201,16 +202,26 @@
 
       if (type === "IIN") {
         const d7 = digits[6];
-        const century = d7 <= 2 ? 18 : d7 <= 4 ? 19 : 20;
-        const year = century * 100 + parseInt(value.substring(0,2), 10);
+        const registrationNumber = value.substring(7, 11);
+        // 0 = foreign citizen, 7-9 = undocumented: no personal data encoded
+        if (d7 < 1 || d7 > 6) {
+          return { value, type: "IIN", residency: d7 === 0 ? "foreign" : "unknown", registrationNumber };
+        }
+        const year = (17 + Math.ceil(d7 / 2)) * 100 + parseInt(value.substring(0,2), 10);
         const month = parseInt(value.substring(2,4), 10);
         const day = parseInt(value.substring(4,6), 10);
+        const date = new Date(Date.UTC(year, month - 1, day));
+        // A non-existent date is not an error (decree №853, 26.08.2013)
+        const exists = date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+        const birthDate = exists ? date : null;
         return {
-          value, type: "IIN",
+          value, type: "IIN", residency: "resident",
           gender: d7 % 2 === 1 ? "male" : "female",
-          birthDate: new Date(Date.UTC(year, month - 1, day)),
-          birthYear: year, birthMonth: month, birthDay: day,
-          registrationNumber: value.substring(7, 11)
+          birthDate,
+          birthYear: birthDate ? year : null,
+          birthMonth: birthDate ? month : null,
+          birthDay: birthDate ? day : null,
+          registrationNumber
         };
       }
 
@@ -250,13 +261,19 @@
         resultValue.textContent = data.value;
 
         let fields = [];
-        if (data.type === "IIN") {
+        if (data.type === "IIN" && data.residency === "resident") {
           fields = [
+            ["Residency", data.residency],
             ["Gender", data.gender],
-            ["Birth Date", data.birthDate.toISOString().slice(0, 10)],
-            ["Birth Year", data.birthYear],
-            ["Birth Month", data.birthMonth],
-            ["Birth Day", data.birthDay],
+            ["Birth Date", data.birthDate ? data.birthDate.toISOString().slice(0, 10) : "— (date does not exist)"],
+            ["Birth Year", data.birthYear ?? "—"],
+            ["Birth Month", data.birthMonth ?? "—"],
+            ["Birth Day", data.birthDay ?? "—"],
+            ["Registration #", data.registrationNumber],
+          ];
+        } else if (data.type === "IIN") {
+          fields = [
+            ["Residency", data.residency],
             ["Registration #", data.registrationNumber],
           ];
         } else {
