@@ -139,7 +139,7 @@ function getLegalEntityAttribute(
 /**
  * Parse and validate a Kazakhstan IIN or BIN string.
  *
- * Only the structure (12 digits + checksum) decides validity. Decoded IIN
+ * Only length, digits and checksum decide validity. Decoded IIN
  * fields are informational: see {@link ResidentIINData}.
  *
  * @param value - A 12-digit IIN or BIN string
@@ -211,7 +211,7 @@ export function parse(value: string): ParseResult {
  * @example
  * ```ts
  * isValid("780421334966"); // true
- * isValid("000000000000"); // false
+ * isValid("930517400001"); // false (checksum)
  * ```
  */
 export function isValid(value: string): boolean {

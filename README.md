@@ -61,7 +61,7 @@ if (bin.type === "BIN") {
 import { isValid, validate } from "iin-bin";
 
 isValid("780421334966"); // true
-isValid("000000000000"); // false
+isValid("930517400001"); // false (checksum)
 
 const error = validate("123");
 if (error) {
@@ -81,6 +81,8 @@ The decoded IIN fields (gender, birth date) are **informational only**. Since go
 - IINs with an undocumented 7th digit (`7`–`9`) are valid, with `residency: "unknown"`.
 
 Don't use the decoded fields to check someone's identity.
+
+`000000000000` is valid too: it passes the checksum and reads as a foreign IIN. If you need to reject placeholder input, do it in your app.
 
 IIN vs BIN is decided by the 5th digit (`0`–`3` → IIN, `4`–`9` → BIN). That digit is also the tens digit of the IIN's encoded day, so an IIN encoding day 40 or later is reported as a BIN.
 
@@ -119,41 +121,41 @@ The union is exported as `IINBINErrorCode`. `isValid` and `validate` only catch 
 
 ### Types
 
-All result fields are `readonly`. Exported types: `ParseResult`, `IINData`, `ResidentIINData`, `NonResidentIINData`, `BINData`, `Residency`, `Gender`, `LegalEntityType`, `LegalEntityAttribute`, `IdType`, `IINBINErrorCode`.
+All result fields are `readonly`. Union values (`Residency`, `LegalEntityType`, `LegalEntityAttribute`, `IINBINErrorCode`) may gain members in minor releases, so keep a `default` branch when switching on them. Exported types: `ParseResult`, `IINData`, `ResidentIINData`, `NonResidentIINData`, `BINData`, `Residency`, `Gender`, `LegalEntityType`, `LegalEntityAttribute`, `IdType`, `IINBINErrorCode`.
 
 ```ts
 type IINData = ResidentIINData | NonResidentIINData;
 
 type ResidentIINData = {
-  value: string;
-  type: "IIN";
-  residency: "resident";
-  gender: "male" | "female";
-  birthDate: Date | null; // null when the encoded date does not exist
-  birthYear: number | null;
-  birthMonth: number | null;
-  birthDay: number | null;
-  registrationNumber: string;
+  readonly value: string;
+  readonly type: "IIN";
+  readonly residency: "resident";
+  readonly gender: "male" | "female";
+  readonly birthDate: Date | null; // null when the encoded date does not exist
+  readonly birthYear: number | null;
+  readonly birthMonth: number | null;
+  readonly birthDay: number | null;
+  readonly registrationNumber: string;
 };
 
 type NonResidentIINData = {
-  value: string;
-  type: "IIN";
-  residency: "foreign" | "unknown";
-  registrationNumber: string;
+  readonly value: string;
+  readonly type: "IIN";
+  readonly residency: "foreign" | "unknown";
+  readonly registrationNumber: string;
 };
 
 type BINData = {
-  value: string;
-  type: "BIN";
-  registrationYear: number;
-  registrationMonth: number;
-  legalEntityType:
+  readonly value: string;
+  readonly type: "BIN";
+  readonly registrationYear: number;
+  readonly registrationMonth: number;
+  readonly legalEntityType:
     | "resident"
     | "non-resident"
     | "individual-entrepreneur"
     | "reserved";
-  legalEntityAttribute:
+  readonly legalEntityAttribute:
     | "head-office"
     | "branch-office"
     | "representative-office"
@@ -166,15 +168,15 @@ type BINData = {
 ## Migrating from 2.x to 3.0
 
 - **Foreign-citizen IINs are now valid.** `parse`, `isValid` and `validate` accept a 7th digit of `0` (and `7`–`9`) instead of failing with `INVALID_STRUCTURE`.
-- **IIN results have a `residency` field.** Narrow on it before reading personal fields:
+- **`IINData` is now a union** (`ResidentIINData | NonResidentIINData`), so reading `result.gender` after checking only `result.type === "IIN"` is a compile error. Narrow on the new `residency` field first:
   ```ts
   if (result.type === "IIN" && result.residency === "resident") {
     result.gender;
   }
   ```
 - **Birth fields can be `null`.** An IIN whose encoded date does not exist is valid; `birthDate`, `birthYear`, `birthMonth` and `birthDay` are `null`.
-- **`isValid` returns `true` for more numbers.** Guard on `residency` and on `null` birth fields before using them — in plain JavaScript too, where `parse(x).birthDate.toISOString()` can now throw a `TypeError`.
-- **Error codes changed.** `INVALID_DATE` and `INVALID_STRUCTURE` were removed, since neither is thrown any more. `INVALID_TYPE` was added for non-string input. The codes are exported as `IINBINErrorCode`.
+- **`isValid` returns `true` for more numbers**, including `000000000000`. Guard on `residency` and on `null` birth fields before using them — in plain JavaScript too, where `parse(x).birthDate.toISOString()` can now throw a `TypeError`.
+- **Error codes changed.** `INVALID_DATE` and `INVALID_STRUCTURE` were removed, since neither is thrown any more. `INVALID_TYPE` was added for non-string input: `validate(null)` used to return `INVALID_STRUCTURE` and now returns `INVALID_TYPE`. The codes are exported as `IINBINErrorCode`.
 - **`isValid` and `validate` rethrow unexpected errors** instead of reporting them as an invalid value.
 - **Result fields are `readonly`.**
 - **New exported types:** `ResidentIINData`, `NonResidentIINData`, `Residency`, `IINBINErrorCode`.
