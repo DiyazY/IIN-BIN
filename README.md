@@ -42,13 +42,16 @@ if (result.type === "IIN") {
   }
 }
 
-parse("850315010007"); // { type: "IIN", residency: "foreign", registrationNumber: "1000", ... }
+parse("850315010007");
+// { value: "850315010007", type: "IIN", residency: "foreign", registrationNumber: "1000" }
 
-if (result.type === "BIN") {
-  result.registrationYear; // 14
-  result.registrationMonth; // 12
-  result.legalEntityType; // "resident"
-  result.legalEntityAttribute; // "head-office"
+const bin = parse("141240011786");
+
+if (bin.type === "BIN") {
+  bin.registrationYear; // 14
+  bin.registrationMonth; // 12
+  bin.legalEntityType; // "resident"
+  bin.legalEntityAttribute; // "head-office"
 }
 ```
 
@@ -71,13 +74,15 @@ if (error) {
 
 An IIN/BIN is **valid** when it has 12 digits and passes the mod-11 checksum. That is the only check.
 
-The decoded IIN fields (gender, birth date) are **informational only**. Since government decree №853 (26.08.2013) the IIN digits are not required to match the holder's real data, and a mismatch is not an error. So:
+The decoded IIN fields (gender, birth date) are **informational only**. Since government decree №853 (26.08.2013) the IIN digits are not required to match the holder's real data, and a mismatch is not an error ([source](https://ru.wikipedia.org/wiki/%D0%98%D0%BD%D0%B4%D0%B8%D0%B2%D0%B8%D0%B4%D1%83%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B9_%D0%B8%D0%B4%D0%B5%D0%BD%D1%82%D0%B8%D1%84%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9_%D0%BD%D0%BE%D0%BC%D0%B5%D1%80), quoting the Ministries of Justice and Internal Affairs). So:
 
 - IINs with a non-existent encoded date (e.g. month 13) are valid; their birth fields are `null`.
 - IINs of foreign citizens (7th digit `0`) are valid and carry no gender or birth date.
 - IINs with an undocumented 7th digit (`7`–`9`) are valid, with `residency: "unknown"`.
 
 Don't use the decoded fields to check someone's identity.
+
+IIN vs BIN is decided by the 5th digit (`0`–`3` → IIN, `4`–`9` → BIN). That digit is also the tens digit of the IIN's encoded day, so an IIN encoding day 40 or later is reported as a BIN.
 
 | 7th digit | `residency`  | Decoded fields                          |
 | --------- | ------------ | --------------------------------------- |
@@ -103,14 +108,18 @@ Returns `null` if valid, or an `IINBINError` with a descriptive `code` and `mess
 
 ### Error codes
 
-| Code                 | Description                                     |
-| -------------------- | ----------------------------------------------- |
-| `INVALID_LENGTH`     | Not exactly 12 characters                       |
-| `INVALID_CHARACTERS` | Contains non-digit characters                   |
-| `INVALID_CHECKSUM`   | Fails control number verification               |
-| `INVALID_STRUCTURE`  | Unexpected digit values in structural positions |
+| Code                 | Description                         |
+| -------------------- | ----------------------------------- |
+| `INVALID_TYPE`       | Value is not a string (plain JS)    |
+| `INVALID_LENGTH`     | Not exactly 12 characters           |
+| `INVALID_CHARACTERS` | Contains non-digit characters       |
+| `INVALID_CHECKSUM`   | Fails control number verification   |
+
+The union is exported as `IINBINErrorCode`. `isValid` and `validate` only catch `IINBINError`; anything else is a bug and is rethrown.
 
 ### Types
+
+All result fields are `readonly`. Exported types: `ParseResult`, `IINData`, `ResidentIINData`, `NonResidentIINData`, `BINData`, `Residency`, `Gender`, `LegalEntityType`, `LegalEntityAttribute`, `IdType`, `IINBINErrorCode`.
 
 ```ts
 type IINData = ResidentIINData | NonResidentIINData;
@@ -164,7 +173,11 @@ type BINData = {
   }
   ```
 - **Birth fields can be `null`.** An IIN whose encoded date does not exist is valid; `birthDate`, `birthYear`, `birthMonth` and `birthDay` are `null`.
-- **`INVALID_DATE` was removed** from the error codes, since it is no longer thrown.
+- **`isValid` returns `true` for more numbers.** Guard on `residency` and on `null` birth fields before using them — in plain JavaScript too, where `parse(x).birthDate.toISOString()` can now throw a `TypeError`.
+- **Error codes changed.** `INVALID_DATE` and `INVALID_STRUCTURE` were removed, since neither is thrown any more. `INVALID_TYPE` was added for non-string input. The codes are exported as `IINBINErrorCode`.
+- **`isValid` and `validate` rethrow unexpected errors** instead of reporting them as an invalid value.
+- **Result fields are `readonly`.**
+- **New exported types:** `ResidentIINData`, `NonResidentIINData`, `Residency`, `IINBINErrorCode`.
 
 ## Development
 

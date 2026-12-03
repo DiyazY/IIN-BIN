@@ -24,13 +24,16 @@ export type LegalEntityAttribute =
  * - `"resident"` — 1–6, the digit encodes century and gender
  * - `"foreign"`  — 0, issued to foreign citizens
  * - `"unknown"`  — 7–9, not documented; still a valid IIN
+ *
+ * `"resident"` only means "century and gender are encoded"; it says
+ * nothing about legal residency or citizenship.
  */
 export type Residency = "resident" | "foreign" | "unknown";
 
 interface IINBase {
-  value: string;
-  type: "IIN";
-  registrationNumber: string;
+  readonly value: string;
+  readonly type: "IIN";
+  readonly registrationNumber: string;
 }
 
 /**
@@ -42,17 +45,17 @@ interface IINBase {
  * date does not exist (e.g. month 13).
  */
 export interface ResidentIINData extends IINBase {
-  residency: "resident";
-  gender: Gender;
-  birthDate: Date | null;
-  birthYear: number | null;
-  birthMonth: number | null;
-  birthDay: number | null;
+  readonly residency: "resident";
+  readonly gender: Gender;
+  readonly birthDate: Date | null;
+  readonly birthYear: number | null;
+  readonly birthMonth: number | null;
+  readonly birthDay: number | null;
 }
 
 /** IIN with a 7th digit of 0 (foreign citizen) or 7–9 (undocumented). No personal data is decoded. */
 export interface NonResidentIINData extends IINBase {
-  residency: "foreign" | "unknown";
+  readonly residency: "foreign" | "unknown";
 }
 
 /** Parsed result for an IIN (individual) */
@@ -60,26 +63,29 @@ export type IINData = ResidentIINData | NonResidentIINData;
 
 /** Parsed result for a BIN (business) */
 export interface BINData {
-  value: string;
-  type: "BIN";
-  registrationYear: number;
-  registrationMonth: number;
-  legalEntityType: LegalEntityType;
-  legalEntityAttribute: LegalEntityAttribute | null;
+  readonly value: string;
+  readonly type: "BIN";
+  readonly registrationYear: number;
+  readonly registrationMonth: number;
+  readonly legalEntityType: LegalEntityType;
+  readonly legalEntityAttribute: LegalEntityAttribute | null;
 }
 
 /** Union of all possible parsed results */
 export type ParseResult = IINData | BINData;
 
+/** Error codes reported by {@link IINBINError} */
+export type IINBINErrorCode =
+  | "INVALID_TYPE"
+  | "INVALID_LENGTH"
+  | "INVALID_CHARACTERS"
+  | "INVALID_CHECKSUM";
+
 /** Validation error with a descriptive code */
 export class IINBINError extends Error {
   constructor(
     message: string,
-    public readonly code:
-      | "INVALID_LENGTH"
-      | "INVALID_CHARACTERS"
-      | "INVALID_CHECKSUM"
-      | "INVALID_STRUCTURE",
+    public readonly code: IINBINErrorCode,
   ) {
     super(message);
     this.name = "IINBINError";

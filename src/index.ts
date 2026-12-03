@@ -8,6 +8,7 @@ export type {
   ResidentIINData,
   NonResidentIINData,
   Residency,
+  IINBINErrorCode,
   BINData,
   ParseResult,
 } from "./types";

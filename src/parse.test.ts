@@ -24,6 +24,17 @@ describe("parse", () => {
       expect(() => parse("")).toThrow(IINBINError);
     });
 
+    it.each([null, undefined, 780421334966])(
+      "rejects non-string input %s with INVALID_TYPE (plain JS callers)",
+      (value) => {
+        expect(() => parse(value as unknown as string)).toThrow(
+          expect.objectContaining({ name: "IINBINError", code: "INVALID_TYPE" }),
+        );
+        expect(isValid(value as unknown as string)).toBe(false);
+        expect(validate(value as unknown as string)?.code).toBe("INVALID_TYPE");
+      },
+    );
+
     it("rejects non-numeric characters", () => {
       expect(() => parse("93051740000a")).toThrow(IINBINError);
       expect(() => parse("93051740000a")).toThrow(
@@ -41,30 +52,21 @@ describe("parse", () => {
     });
 
     it("error has correct code for length", () => {
-      try {
-        parse("123");
-      } catch (e) {
-        expect(e).toBeInstanceOf(IINBINError);
-        expect((e as IINBINError).code).toBe("INVALID_LENGTH");
-      }
+      expect(() => parse("123")).toThrow(
+        expect.objectContaining({ name: "IINBINError", code: "INVALID_LENGTH" }),
+      );
     });
 
     it("error has correct code for characters", () => {
-      try {
-        parse("93051740000a");
-      } catch (e) {
-        expect(e).toBeInstanceOf(IINBINError);
-        expect((e as IINBINError).code).toBe("INVALID_CHARACTERS");
-      }
+      expect(() => parse("93051740000a")).toThrow(
+        expect.objectContaining({ name: "IINBINError", code: "INVALID_CHARACTERS" }),
+      );
     });
 
     it("error has correct code for checksum", () => {
-      try {
-        parse("930517400000");
-      } catch (e) {
-        expect(e).toBeInstanceOf(IINBINError);
-        expect((e as IINBINError).code).toBe("INVALID_CHECKSUM");
-      }
+      expect(() => parse("930517400000")).toThrow(
+        expect.objectContaining({ name: "IINBINError", code: "INVALID_CHECKSUM" }),
+      );
     });
   });
 
@@ -117,35 +119,47 @@ describe("parse", () => {
   });
 
   describe("IIN residency", () => {
-    it("marks IINs with 7th digit 1-6 as resident", () => {
-      const result = parse("780421334966");
-      expect(result.type).toBe("IIN");
-      if (result.type === "IIN") {
-        expect(result.residency).toBe("resident");
-      }
-    });
+    it.each([
+      // value,         7th digit, gender,   birthYear
+      ["850612100000", 1, "male", 1885],
+      ["990101200106", 2, "female", 1899],
+      ["780421334966", 3, "male", 1978],
+      ["900910461678", 4, "female", 1990],
+      ["050101500139", 5, "male", 2005],
+      ["080315600006", 6, "female", 2008],
+    ] as const)(
+      "decodes %s (7th digit %i) as resident %s born %i",
+      (value, _digit, gender, birthYear) => {
+        const result = parse(value);
+        assertResident(result);
+        expect(result.gender).toBe(gender);
+        expect(result.birthYear).toBe(birthYear);
+      },
+    );
 
     it("parses a foreign-citizen IIN (7th digit = 0) without personal data", () => {
       // Example from issue #2
-      const result = parse("850315010007");
-      expect(result.type).toBe("IIN");
-      if (result.type === "IIN") {
-        expect(result.residency).toBe("foreign");
-        expect(result.registrationNumber).toBe("1000");
-        expect(result).not.toHaveProperty("gender");
-        expect(result).not.toHaveProperty("birthDate");
-      }
+      expect(parse("850315010007")).toEqual({
+        value: "850315010007",
+        type: "IIN",
+        residency: "foreign",
+        registrationNumber: "1000",
+      });
     });
 
-    it.each(["031215700002", "880611800005", "770101900006"])(
+    it.each([
+      ["031215700002", "0000"],
+      ["880611800005", "0000"],
+      ["770101900006", "0000"],
+    ])(
       "accepts IIN %s with undocumented 7th digit (7-9) as unknown residency",
-      (value) => {
-        const result = parse(value);
-        expect(result.type).toBe("IIN");
-        if (result.type === "IIN") {
-          expect(result.residency).toBe("unknown");
-          expect(result).not.toHaveProperty("gender");
-        }
+      (value, registrationNumber) => {
+        expect(parse(value)).toEqual({
+          value,
+          type: "IIN",
+          residency: "unknown",
+          registrationNumber,
+        });
       },
     );
 
@@ -168,11 +182,26 @@ describe("parse", () => {
       expect(result.birthDay).toBeNull();
     });
 
-    it("accepts February 30 and returns a null birth date", () => {
+    it("accepts February 30 and returns null birth fields", () => {
       const result = parse("900230400005");
       assertResident(result);
       expect(result.gender).toBe("female");
       expect(result.birthDate).toBeNull();
+      expect(result.birthYear).toBeNull();
+      expect(result.birthMonth).toBeNull();
+      expect(result.birthDay).toBeNull();
+    });
+
+    it("uses the decoded century for leap years: 1900-02-29 does not exist", () => {
+      const result = parse("000229400001");
+      assertResident(result);
+      expect(result.birthDate).toBeNull();
+    });
+
+    it("uses the decoded century for leap years: 2000-02-29 exists", () => {
+      const result = parse("000229600004");
+      assertResident(result);
+      expect(result.birthDate).toEqual(new Date(Date.UTC(2000, 1, 29)));
     });
   });
 
@@ -235,6 +264,13 @@ describe("isValid", () => {
     expect(isValid("911301300009")).toBe(true);
   });
 
+  it.each(["031215700002", "880611800005", "770101900006"])(
+    "returns true for IIN %s with 7th digit 7-9",
+    (value) => {
+      expect(isValid(value)).toBe(true);
+    },
+  );
+
   it("returns false for invalid checksum", () => {
     expect(isValid("930517400000")).toBe(false);
   });
@@ -263,6 +299,14 @@ describe("validate", () => {
 
   it("returns null for a foreign-citizen IIN (issue #2)", () => {
     expect(validate("850315010007")).toBeNull();
+  });
+
+  it("returns null for an IIN whose date does not exist", () => {
+    expect(validate("911301300009")).toBeNull();
+  });
+
+  it("returns null for an IIN with 7th digit 7-9", () => {
+    expect(validate("880611800005")).toBeNull();
   });
 
   it("returns error for invalid length", () => {
