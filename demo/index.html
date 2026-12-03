@@ -203,7 +203,7 @@
       if (type === "IIN") {
         const d7 = digits[6];
         const registrationNumber = value.substring(7, 11);
-        // 0 = foreign citizen, 7-9 = undocumented: no personal data encoded
+        // 0 = foreign citizen, 7-9 = undocumented: no personal data decoded
         if (d7 < 1 || d7 > 6) {
           return { value, type: "IIN", residency: d7 === 0 ? "foreign" : "unknown", registrationNumber };
         }

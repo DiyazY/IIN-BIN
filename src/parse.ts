@@ -4,6 +4,8 @@ import type {
   LegalEntityType,
   LegalEntityAttribute,
   IINData,
+  ResidentIINData,
+  NonResidentIINData,
   BINData,
   ParseResult,
   Residency,
@@ -80,7 +82,12 @@ function parseIIN(value: string, seventhDigit: number): IINData {
   const residency = getResidency(seventhDigit);
 
   if (residency !== "resident") {
-    return { value, type: "IIN", residency, registrationNumber };
+    return {
+      value,
+      type: "IIN",
+      residency,
+      registrationNumber,
+    } satisfies NonResidentIINData;
   }
 
   const birthDate = decodeBirthDate(value, seventhDigit);
@@ -94,7 +101,7 @@ function parseIIN(value: string, seventhDigit: number): IINData {
     birthMonth: birthDate ? birthDate.getUTCMonth() + 1 : null,
     birthDay: birthDate ? birthDate.getUTCDate() : null,
     registrationNumber,
-  };
+  } satisfies ResidentIINData;
 }
 
 function getLegalEntityType(fifthDigit: number): LegalEntityType {
@@ -132,6 +139,9 @@ function getLegalEntityAttribute(
 /**
  * Parse and validate a Kazakhstan IIN or BIN string.
  *
+ * Only the structure (12 digits + checksum) decides validity. Decoded IIN
+ * fields are informational: see {@link ResidentIINData}.
+ *
  * @param value - A 12-digit IIN or BIN string
  * @returns Parsed data — either `IINData` or `BINData` depending on the type
  * @throws {IINBINError} If the value is invalid
@@ -139,13 +149,22 @@ function getLegalEntityAttribute(
  * @example
  * ```ts
  * const result = parse("780421334966");
- * if (result.type === "IIN") {
+ * if (result.type === "IIN" && result.residency === "resident") {
  *   console.log(result.gender);    // "male"
- *   console.log(result.birthDate); // Date object
+ *   console.log(result.birthDate); // Date, or null if the encoded date does not exist
  * }
+ *
+ * parse("850315010007"); // { type: "IIN", residency: "foreign", ... }
  * ```
  */
 export function parse(value: string): ParseResult {
+  if (typeof value !== "string") {
+    throw new IINBINError(
+      `Expected a string, got ${value === null ? "null" : typeof value}`,
+      "INVALID_TYPE",
+    );
+  }
+
   if (value.length !== 12) {
     throw new IINBINError(
       `Expected 12 digits, got ${value.length}`,
@@ -199,8 +218,9 @@ export function isValid(value: string): boolean {
   try {
     parse(value);
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if (e instanceof IINBINError) return false;
+    throw e; // a bug, not an invalid value
   }
 }
 
@@ -225,6 +245,6 @@ export function validate(value: string): IINBINError | null {
     return null;
   } catch (e) {
     if (e instanceof IINBINError) return e;
-    return new IINBINError(String(e), "INVALID_STRUCTURE");
+    throw e; // a bug, not an invalid value
   }
 }
