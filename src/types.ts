@@ -19,41 +19,73 @@ export type LegalEntityAttribute =
   | "isolated-structural-unit"
   | "peasant-farming";
 
-/** Parsed result for an IIN (individual) */
-export interface IINData {
-  value: string;
-  type: "IIN";
-  gender: Gender;
-  birthDate: Date;
-  birthYear: number;
-  birthMonth: number;
-  birthDay: number;
-  registrationNumber: string;
+/**
+ * Residency marker derived from the 7th digit of an IIN:
+ * - `"resident"` — 1–6, the digit encodes century and gender
+ * - `"foreign"`  — 0, issued to foreign citizens
+ * - `"unknown"`  — 7–9, not documented; still a valid IIN
+ *
+ * `"resident"` only means "century and gender are encoded"; it says
+ * nothing about legal residency or citizenship.
+ */
+export type Residency = "resident" | "foreign" | "unknown";
+
+interface IINBase {
+  readonly value: string;
+  readonly type: "IIN";
+  readonly registrationNumber: string;
 }
+
+/**
+ * IIN with a 7th digit of 1–6.
+ *
+ * The decoded fields are informational only: since government decree
+ * №853 (26.08.2013) IIN digits are not required to match the holder's
+ * real birth date or gender. Birth fields are `null` when the encoded
+ * date does not exist (e.g. month 13).
+ */
+export interface ResidentIINData extends IINBase {
+  readonly residency: "resident";
+  readonly gender: Gender;
+  readonly birthDate: Date | null;
+  readonly birthYear: number | null;
+  readonly birthMonth: number | null;
+  readonly birthDay: number | null;
+}
+
+/** IIN with a 7th digit of 0 (foreign citizen) or 7–9 (undocumented). No personal data is decoded. */
+export interface NonResidentIINData extends IINBase {
+  readonly residency: "foreign" | "unknown";
+}
+
+/** Parsed result for an IIN (individual) */
+export type IINData = ResidentIINData | NonResidentIINData;
 
 /** Parsed result for a BIN (business) */
 export interface BINData {
-  value: string;
-  type: "BIN";
-  registrationYear: number;
-  registrationMonth: number;
-  legalEntityType: LegalEntityType;
-  legalEntityAttribute: LegalEntityAttribute | null;
+  readonly value: string;
+  readonly type: "BIN";
+  readonly registrationYear: number;
+  readonly registrationMonth: number;
+  readonly legalEntityType: LegalEntityType;
+  readonly legalEntityAttribute: LegalEntityAttribute | null;
 }
 
 /** Union of all possible parsed results */
 export type ParseResult = IINData | BINData;
 
+/** Error codes reported by {@link IINBINError} */
+export type IINBINErrorCode =
+  | "INVALID_TYPE"
+  | "INVALID_LENGTH"
+  | "INVALID_CHARACTERS"
+  | "INVALID_CHECKSUM";
+
 /** Validation error with a descriptive code */
 export class IINBINError extends Error {
   constructor(
     message: string,
-    public readonly code:
-      | "INVALID_LENGTH"
-      | "INVALID_CHARACTERS"
-      | "INVALID_CHECKSUM"
-      | "INVALID_DATE"
-      | "INVALID_STRUCTURE",
+    public readonly code: IINBINErrorCode,
   ) {
     super(message);
     this.name = "IINBINError";
