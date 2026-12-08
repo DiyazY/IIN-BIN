@@ -190,6 +190,15 @@ npm run build     # build for production
 npm run typecheck # type-check without emitting
 ```
 
+### Releasing
+
+Pushing a `vX.Y.Z` tag runs the [Release workflow](.github/workflows/release.yml): it checks the tag matches `package.json`, runs the tests, publishes to npm with provenance and creates a GitHub release.
+
+```bash
+npm version minor          # or patch / major: bumps package.json, commits, tags
+git push --follow-tags
+```
+
 ## License
 
 MIT
