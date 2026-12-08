@@ -218,7 +218,8 @@ git push --atomic --follow-tags
 - **A flaky failure** (network, registry outage): use "Re-run failed jobs".
 - **The tag check or tests failed because of the code:** re-running uses the same commit, so fix it on `master`, then move the tag from an up-to-date `master`: `git switch master && git pull && git tag -fa vX.Y.Z -m vX.Y.Z && git push -f origin vX.Y.Z`. The tag move starts a new run; don't re-run the old one (it would stop, because the tag no longer points at its commit).
 - **Publish failed with ENEEDAUTH, 401 or 404:** the trusted publisher settings don't match; fix them, then use "Re-run failed jobs". No tag move is needed.
-- **Published, but the GitHub release step failed:** use "Re-run failed jobs". Publishing is skipped when npm already has the version from the same commit, and so is creating a release that already exists.
+- **Published, but the GitHub release step failed:** use "Re-run failed jobs"; only the release job runs again. ("Re-run all jobs" is safe too: publishing is skipped when npm already has the version from the same commit, and so is creating a release that already exists.)
+- **Publish failed with E403 "cannot publish over the previously published versions"** right after an earlier attempt: npm may not show the new version yet. Wait a few minutes, then use "Re-run failed jobs".
 - **A bad version reached npm:** versions can't be republished. Release a fixed patch and run `npm deprecate iin-bin@X.Y.Z "<reason>"`.
 
 ## License
