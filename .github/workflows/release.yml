@@ -1,58 +1,123 @@
 name: Release
 
-# Publishes to npm when a version tag is pushed:
-#   npm version minor   # bumps package.json, commits, tags vX.Y.Z
-#   git push --follow-tags
+# Publishes to npm when a vX.Y.Z tag is pushed. How to release, first-time
+# npm setup and recovery from a failed run: see README → Releasing.
 #
-# Auth uses npm trusted publishing (OIDC), so no NPM_TOKEN secret is stored.
-# One-time setup on npmjs.com: package settings → Trusted publisher →
-# GitHub Actions, repository DiyazY/IIN-BIN, workflow file release.yml.
+# Jobs are split so a failed run can be resumed with "Re-run failed jobs":
+# check → test → publish (skipped if the version is already on npm) →
+# github-release (skipped if the release already exists).
 
 on:
   push:
-    tags: ["v*.*.*"]
+    # Stable versions only: v3.1.0-rc.1 does not match
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
-  contents: write # create the GitHub release
-  id-token: write # OIDC token for npm trusted publishing + provenance
+  contents: read
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash # adds -o pipefail
+
 jobs:
-  publish:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
-          cache: npm
-
-      # Trusted publishing needs npm >= 11.5.1
-      - run: npm install -g npm@latest
+          fetch-depth: 0 # needed to compare with origin/master
 
       - name: Check the tag matches package.json
         run: |
           version=$(node -p "require('./package.json').version")
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json version $version is not a stable X.Y.Z version"
+            exit 1
+          fi
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
             exit 1
           fi
 
+      - name: Check the tagged commit is on master
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::Tagged commit $GITHUB_SHA is not on master. Merge it first, then move the tag."
+            exit 1
+          fi
+
+  test:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [18, 20, 22] # same as ci.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
       - run: npm ci
       - run: npm run typecheck
       - run: npm run typecheck:test
       - run: npm test
 
-      # prepublishOnly runs the build; provenance is added automatically
-      # when publishing through a trusted publisher
-      - run: npm publish
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC token for npm trusted publishing + provenance
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Create GitHub release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # trusted publishing needs Node >= 22.14
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      # Node 22 ships npm 10; trusted publishing needs npm >= 11.5.1.
+      # Pinned to 11.x so a new npm major can't change publishing unnoticed.
+      - run: npm install -g npm@^11.5.1 && npm --version
+
+      - run: npm ci
+
+      # prepublishOnly runs the build. Provenance is added automatically
+      # when publishing through a trusted publisher.
+      - name: Publish (skipped if this version is already on npm)
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "::notice::$name@$version is already on npm; skipping publish"
+          else
+            npm publish
+          fi
+
+      - name: Explain a publish failure
+        if: failure()
+        run: |
+          echo "::error::npm publish failed. ENEEDAUTH, 401 or 404 usually means the trusted publisher on npmjs.com does not match: user DiyazY, repository IIN-BIN, workflow release.yml (case-sensitive), no environment. See README → Releasing."
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release
+    steps:
+      - name: Create GitHub release (skipped if it exists)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Release $GITHUB_REF_NAME already exists; skipping"
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          fi

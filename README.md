@@ -192,12 +192,33 @@ npm run typecheck # type-check without emitting
 
 ### Releasing
 
-Pushing a `vX.Y.Z` tag runs the [Release workflow](.github/workflows/release.yml): it checks the tag matches `package.json`, runs the tests, publishes to npm with provenance and creates a GitHub release.
+Pushing a `vX.Y.Z` tag runs the [Release workflow](.github/workflows/release.yml). It checks that the tag matches `package.json` and that the commit is on `master`, runs the tests on Node 18/20/22, publishes to npm and creates a GitHub release. Only stable versions are released; prerelease tags such as `v3.1.0-rc.1` don't start the workflow.
+
+**One-time setup** (npmjs.com, needs a maintainer login): `iin-bin` → Settings → Trusted Publisher → GitHub Actions, with user `DiyazY`, repository `IIN-BIN`, workflow `release.yml` and no environment. The fields are case-sensitive and npm doesn't check them until the first publish; a configuration that hasn't published within 2 days expires. The workflow then publishes with an OIDC token instead of an `NPM_TOKEN` secret, and npm adds provenance. Afterwards, consider Settings → Publishing access → "Require two-factor authentication and disallow tokens".
+
+**First release (3.0.0):** `package.json` already has the version, so only tag it:
 
 ```bash
-npm version minor          # or patch / major: bumps package.json, commits, tags
-git push --follow-tags
+git switch master && git pull
+git tag -a v3.0.0 -m v3.0.0
+git push origin v3.0.0
 ```
+
+**Later releases**, from an up-to-date, clean `master`:
+
+```bash
+npm version patch          # fix; minor = new feature; major = breaking change
+git push --atomic --follow-tags
+```
+
+`npm version` bumps `package.json`, commits and creates an annotated tag. `--follow-tags` pushes only annotated tags, so a tag made with plain `git tag vX.Y.Z` would not be pushed. `--atomic` keeps the tag from being pushed if the branch push is rejected.
+
+**If a release run fails:**
+
+- **Before publishing** (tag check, tests, npm auth): re-running uses the same commit, so fix the problem on `master`, then move the tag: `git tag -fa vX.Y.Z -m vX.Y.Z && git push -f origin vX.Y.Z`.
+- **Publish failed with ENEEDAUTH, 401 or 404:** the trusted publisher settings don't match; check them, then use "Re-run failed jobs".
+- **Published, but the GitHub release step failed:** use "Re-run failed jobs". Publishing is skipped when the version is already on npm, and so is creating a release that already exists.
+- **A bad version reached npm:** versions can't be republished. Release a fixed patch and run `npm deprecate iin-bin@X.Y.Z "<reason>"`.
 
 ## License
 
