@@ -1,0 +1,171 @@
+name: Release
+
+# Publishes to npm when a vX.Y.Z tag is pushed. How to release, first-time
+# npm setup and recovery from a failed run: see README → Releasing.
+#
+# Jobs are split so a failed run can be resumed with "Re-run failed jobs":
+# check → test → publish (skipped if the version is already on npm) →
+# github-release (skipped if the release already exists).
+
+on:
+  push:
+    # Stable versions only: v3.1.0-rc.1 does not match
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # adds -o pipefail
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # needed to compare with origin/master
+
+      - name: Check the tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json version $version is not a stable X.Y.Z version"
+            exit 1
+          fi
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+      - name: Check the tagged commit is on master
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::Tagged commit $GITHUB_SHA is not on master. Merge it first, then move the tag."
+            exit 1
+          fi
+
+  test:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [18, 20, 22] # same as ci.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run typecheck:test
+      - run: npm test
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC token for npm trusted publishing + provenance
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag still points at this commit
+        run: .github/scripts/check-tag-target.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # trusted publishing needs Node >= 22.14
+          registry-url: https://registry.npmjs.org
+          # no cache: npm's guidance is to never use caching in release builds
+
+      # Node 22 ships npm 10; trusted publishing needs npm >= 11.5.1.
+      # Pinned to 11.x so a new npm major can't change publishing unnoticed.
+      - run: npm install -g npm@^11.5.1 && npm --version
+
+      - run: npm ci
+
+      # prepublishOnly runs the build. Provenance is added automatically
+      # when publishing through a trusted publisher.
+      - name: Publish (skipped if already published from this commit)
+        id: publish
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+
+          if out=$(npm view "$name@$version" version 2>&1); then
+            # Already on npm: fine only if it came from this commit (re-run)
+            if ! head=$(npm view "$name@$version" gitHead 2>&1); then
+              echo "::error::Could not read the gitHead of $name@$version; re-run later:"
+              echo "$head"
+              exit 1
+            fi
+            if [ "$head" = "$GITHUB_SHA" ]; then
+              echo "::notice::$name@$version is already on npm from this commit; skipping publish"
+              exit 0
+            fi
+            echo "::error::$name@$version is already on npm from ${head:-an unknown commit}, not $GITHUB_SHA. npm versions can't be replaced; release a new version."
+            exit 1
+          elif ! grep -q E404 <<<"$out"; then
+            echo "::error::Could not check npm for $name@$version:"
+            echo "$out"
+            exit 1
+          fi
+
+          # Publishing always moves the "latest" dist-tag; refuse to move it backwards
+          if ! latest=$(npm view "$name" dist-tags.latest 2>&1); then
+            if grep -q E404 <<<"$latest"; then
+              latest="" # package not on npm yet
+            else
+              echo "::error::Could not read the latest dist-tag of $name:"
+              echo "$latest"
+              exit 1
+            fi
+          fi
+          if [ -n "$latest" ] && ! node -e '
+            const [a, b] = process.argv.slice(1).map((v) => v.split(".").map(Number));
+            for (let i = 0; i < 3; i++) if (a[i] !== b[i]) process.exit(a[i] > b[i] ? 0 : 1);
+          ' "$version" "$latest"; then
+            echo "::error::$version is lower than the current latest ($latest); publishing it would move \"latest\" backwards. Publish backports by hand with --tag."
+            exit 1
+          fi
+
+          npm publish
+
+      - name: Explain a publish failure
+        if: failure() && steps.publish.outcome == 'failure'
+        run: |
+          echo "::error::If the Publish log shows ENEEDAUTH, 401 or 404, the trusted publisher on npmjs.com does not match: user DiyazY, repository IIN-BIN, workflow release.yml (case-sensitive), no environment. Fix it there, then use \"Re-run failed jobs\". See README → Releasing."
+
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag still points at this commit
+        run: .github/scripts/check-tag-target.sh
+
+      - name: Create GitHub release (skipped if it exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" = "true" ]; then
+              echo "::notice::Release $GITHUB_REF_NAME exists as a draft; publishing it"
+              gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+            else
+              echo "::notice::Release $GITHUB_REF_NAME already exists; skipping"
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          fi
