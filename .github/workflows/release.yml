@@ -97,13 +97,16 @@ jobs:
         id: publish
         run: |
           name=$(node -p "require('./package.json').name")
+          # stderr goes to a file: npm prints warnings (e.g. about the
+          # .npmrc that setup-node writes) that must not end up in values
+          err=$(mktemp)
           version=$(node -p "require('./package.json').version")
 
           if out=$(npm view "$name@$version" version 2>&1); then
             # Already on npm: fine only if it came from this commit (re-run)
-            if ! head=$(npm view "$name@$version" gitHead 2>&1); then
+            if ! head=$(npm view "$name@$version" gitHead 2>"$err"); then
               echo "::error::Could not read the gitHead of $name@$version; re-run later:"
-              echo "$head"
+              cat "$err"
               exit 1
             fi
             if [ "$head" = "$GITHUB_SHA" ]; then
@@ -119,12 +122,12 @@ jobs:
           fi
 
           # Publishing always moves the "latest" dist-tag; refuse to move it backwards
-          if ! latest=$(npm view "$name" dist-tags.latest 2>&1); then
-            if grep -q E404 <<<"$latest"; then
+          if ! latest=$(npm view "$name" dist-tags.latest 2>"$err"); then
+            if grep -q E404 "$err"; then
               latest="" # package not on npm yet
             else
               echo "::error::Could not read the latest dist-tag of $name:"
-              echo "$latest"
+              cat "$err"
               exit 1
             fi
           fi
