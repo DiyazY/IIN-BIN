@@ -9,7 +9,7 @@ Validate and parse Kazakhstan **IIN** (Individual Identification Number) and **B
 - Full checksum validation (two-stage mod-11 algorithm)
 - Automatic IIN vs BIN detection
 - **IIN**: detects foreign-citizen IINs; extracts gender, birth date, registration number
-- **BIN**: extracts registration date, legal entity type, structural attribute
+- **BIN**: extracts registration year/month, legal entity type, structural attribute
 - TypeScript-first with full type definitions
 - Zero dependencies
 - ESM and CommonJS support
@@ -30,26 +30,22 @@ import { parse } from "iin-bin";
 const result = parse("780421334966");
 
 if (result.type === "IIN") {
-  result.residency; // "resident" | "foreign" | "unknown"
+  result.kind; // "encoded" | "foreign" | "unknown"
   result.registrationNumber; // "3496"
 
-  if (result.residency === "resident") {
+  if (result.kind === "encoded") {
     result.gender; // "male"
-    result.birthDate; // Date(1978-04-21) — or null if the encoded date does not exist
-    result.birthYear; // 1978
-    result.birthMonth; // 4
-    result.birthDay; // 21
+    result.birth; // { date: Date(1978-04-21), year: 1978, month: 4, day: 21 } — or null if the encoded date does not exist
   }
 }
 
 parse("850315010007");
-// { value: "850315010007", type: "IIN", residency: "foreign", registrationNumber: "1000" }
+// { value: "850315010007", type: "IIN", kind: "foreign", registrationNumber: "1000" }
 
 const bin = parse("141240011786");
 
 if (bin.type === "BIN") {
-  bin.registrationYear; // 14
-  bin.registrationMonth; // 12
+  bin.registration; // { shortYear: 14, month: 12 } — or null if the encoded month is not 1–12
   bin.legalEntityType; // "resident"
   bin.legalEntityAttribute; // "head-office"
 }
@@ -76,9 +72,10 @@ An IIN/BIN is **valid** when it has 12 digits and passes the mod-11 checksum. Th
 
 The decoded IIN fields (gender, birth date) are **informational only**. Since government decree №853 (26.08.2013) the IIN digits are not required to match the holder's real data, and a mismatch is not an error ([source](https://ru.wikipedia.org/wiki/%D0%98%D0%BD%D0%B4%D0%B8%D0%B2%D0%B8%D0%B4%D1%83%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B9_%D0%B8%D0%B4%D0%B5%D0%BD%D1%82%D0%B8%D1%84%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9_%D0%BD%D0%BE%D0%BC%D0%B5%D1%80), quoting the Ministries of Justice and Internal Affairs). So:
 
-- IINs with a non-existent encoded date (e.g. month 13) are valid; their birth fields are `null`.
+- IINs with a non-existent encoded date (e.g. month 13) are valid; their `birth` is `null`.
 - IINs of foreign citizens (7th digit `0`) are valid and carry no gender or birth date.
-- IINs with an undocumented 7th digit (`7`–`9`) are valid, with `residency: "unknown"`.
+- IINs with an undocumented 7th digit (`7`–`9`) are valid, with `kind: "unknown"`.
+- BINs with an encoded month outside 1–12 are valid; their `registration` is `null`. The registration year is only two digits (`shortYear`), because the century isn't encoded.
 
 Don't use the decoded fields to check someone's identity.
 
@@ -86,11 +83,11 @@ Don't use the decoded fields to check someone's identity.
 
 IIN vs BIN is decided by the 5th digit (`0`–`3` → IIN, `4`–`9` → BIN). That digit is also the tens digit of the IIN's encoded day, so an IIN encoding day 40 or later is reported as a BIN.
 
-| 7th digit | `residency`  | Decoded fields                          |
-| --------- | ------------ | --------------------------------------- |
-| 1–6       | `"resident"` | gender, birth date (century from digit) |
-| 0         | `"foreign"`  | —                                       |
-| 7–9       | `"unknown"`  | —                                       |
+| 7th digit | `kind`      | Decoded fields                          |
+| --------- | ----------- | --------------------------------------- |
+| 1–6       | `"encoded"` | gender, birth date (century from digit) |
+| 0         | `"foreign"` | —                                       |
+| 7–9       | `"unknown"` | —                                       |
 
 ## API
 
@@ -121,35 +118,38 @@ The union is exported as `IINBINErrorCode`. `isValid` and `validate` only catch 
 
 ### Types
 
-All result fields are `readonly`. Union values (`Residency`, `LegalEntityType`, `LegalEntityAttribute`, `IINBINErrorCode`) may gain members in minor releases, so keep a `default` branch when switching on them. Exported types: `ParseResult`, `IINData`, `ResidentIINData`, `NonResidentIINData`, `BINData`, `Residency`, `Gender`, `LegalEntityType`, `LegalEntityAttribute`, `IdType`, `IINBINErrorCode`.
+All result fields are `readonly`. Union values (`IINKind`, `LegalEntityType`, `LegalEntityAttribute`, `IINBINErrorCode`) may gain members in minor releases, so keep a `default` branch when switching on them. Exported types: `ParseResult`, `IINData`, `EncodedIINData`, `UnencodedIINData`, `Birth`, `BINData`, `BINRegistration`, `IINKind`, `Gender`, `LegalEntityType`, `LegalEntityAttribute`, `IdType`, `IINBINErrorCode`.
 
 ```ts
-type IINData = ResidentIINData | NonResidentIINData;
+type IINData = EncodedIINData | UnencodedIINData;
 
-type ResidentIINData = {
+type EncodedIINData = {
   readonly value: string;
   readonly type: "IIN";
-  readonly residency: "resident";
+  readonly kind: "encoded";
   readonly gender: "male" | "female";
-  readonly birthDate: Date | null; // null when the encoded date does not exist
-  readonly birthYear: number | null;
-  readonly birthMonth: number | null;
-  readonly birthDay: number | null;
+  readonly birth: Birth | null; // null when the encoded date does not exist
   readonly registrationNumber: string;
 };
 
-type NonResidentIINData = {
+type Birth = {
+  readonly date: Date; // UTC midnight
+  readonly year: number;
+  readonly month: number; // 1–12
+  readonly day: number;
+};
+
+type UnencodedIINData = {
   readonly value: string;
   readonly type: "IIN";
-  readonly residency: "foreign" | "unknown";
+  readonly kind: "foreign" | "unknown";
   readonly registrationNumber: string;
 };
 
 type BINData = {
   readonly value: string;
   readonly type: "BIN";
-  readonly registrationYear: number;
-  readonly registrationMonth: number;
+  readonly registration: BINRegistration | null; // null when the encoded month is not 1–12
   readonly legalEntityType:
     | "resident"
     | "non-resident"
@@ -163,7 +163,39 @@ type BINData = {
     | "peasant-farming"
     | null;
 };
+
+type BINRegistration = {
+  readonly shortYear: number; // last two digits, e.g. 14; the century is not encoded
+  readonly month: number; // 1–12
+};
 ```
+
+## Migrating from 3.x to 4.0
+
+4.0 changes only the shape of parse results; what counts as valid is unchanged.
+
+| 3.x                                                    | 4.0                                                   |
+| ------------------------------------------------------ | ----------------------------------------------------- |
+| `result.residency`                                     | `result.kind`                                         |
+| `"resident"`                                           | `"encoded"`                                           |
+| `ResidentIINData` / `NonResidentIINData` / `Residency` | `EncodedIINData` / `UnencodedIINData` / `IINKind`     |
+| `birthDate`, `birthYear`, `birthMonth`, `birthDay`     | `birth?.date`, `birth?.year`, `birth?.month`, `birth?.day` |
+| `registrationYear`, `registrationMonth` (BIN)          | `registration?.shortYear`, `registration?.month`      |
+
+```ts
+// 3.x
+if (r.type === "IIN" && r.residency === "resident" && r.birthDate) {
+  use(r.birthYear);
+}
+// 4.0
+if (r.type === "IIN" && r.kind === "encoded" && r.birth) {
+  use(r.birth.year);
+}
+```
+
+- **`"resident"` was renamed** because it suggested legal residency. It only ever meant that the 7th digit encodes century and gender.
+- **The four birth fields are one `birth` object**, `null` when the encoded date doesn't exist, so one check covers all of them.
+- **BIN registration is validated:** a month outside 1–12 gives `registration: null` (3.x returned it unchecked). The year is named `shortYear` because only its last two digits are encoded.
 
 ## Migrating from 2.x to 3.0
 

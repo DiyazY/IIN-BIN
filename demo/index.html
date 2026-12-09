@@ -205,7 +205,7 @@
         const registrationNumber = value.substring(7, 11);
         // 0 = foreign citizen, 7-9 = undocumented: no personal data decoded
         if (d7 < 1 || d7 > 6) {
-          return { value, type: "IIN", residency: d7 === 0 ? "foreign" : "unknown", registrationNumber };
+          return { value, type: "IIN", kind: d7 === 0 ? "foreign" : "unknown", registrationNumber };
         }
         const year = (17 + Math.ceil(d7 / 2)) * 100 + parseInt(value.substring(0,2), 10);
         const month = parseInt(value.substring(2,4), 10);
@@ -213,24 +213,23 @@
         const date = new Date(Date.UTC(year, month - 1, day));
         // A non-existent date is not an error (decree №853, 26.08.2013)
         const exists = date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-        const birthDate = exists ? date : null;
         return {
-          value, type: "IIN", residency: "resident",
+          value, type: "IIN", kind: "encoded",
           gender: d7 % 2 === 1 ? "male" : "female",
-          birthDate,
-          birthYear: birthDate ? year : null,
-          birthMonth: birthDate ? month : null,
-          birthDay: birthDate ? day : null,
+          birth: exists ? { date, year, month, day } : null,
           registrationNumber
         };
       }
 
       const entityTypes = { 4:"resident", 5:"non-resident", 6:"individual-entrepreneur" };
       const attrs = { 0:"head-office", 1:"branch-office", 2:"representative-office", 3:"isolated-structural-unit", 4:"peasant-farming" };
+      const regMonth = parseInt(value.substring(2,4), 10);
       return {
         value, type: "BIN",
-        registrationYear: parseInt(value.substring(0,2), 10),
-        registrationMonth: parseInt(value.substring(2,4), 10),
+        // null when the encoded month is not 1-12
+        registration: regMonth >= 1 && regMonth <= 12
+          ? { shortYear: parseInt(value.substring(0,2), 10), month: regMonth }
+          : null,
         legalEntityType: entityTypes[digits[4]] || "reserved",
         legalEntityAttribute: attrs[digits[5]] || null
       };
@@ -261,25 +260,22 @@
         resultValue.textContent = data.value;
 
         let fields = [];
-        if (data.type === "IIN" && data.residency === "resident") {
+        if (data.type === "IIN" && data.kind === "encoded") {
           fields = [
-            ["Residency", data.residency],
+            ["Kind", data.kind],
             ["Gender", data.gender],
-            ["Birth Date", data.birthDate ? data.birthDate.toISOString().slice(0, 10) : "— (date does not exist)"],
-            ["Birth Year", data.birthYear ?? "—"],
-            ["Birth Month", data.birthMonth ?? "—"],
-            ["Birth Day", data.birthDay ?? "—"],
+            ["Birth Date", data.birth ? data.birth.date.toISOString().slice(0, 10) : "— (date does not exist)"],
             ["Registration #", data.registrationNumber],
           ];
         } else if (data.type === "IIN") {
           fields = [
-            ["Residency", data.residency],
+            ["Kind", data.kind],
             ["Registration #", data.registrationNumber],
           ];
         } else {
           fields = [
-            ["Reg. Year", data.registrationYear],
-            ["Reg. Month", data.registrationMonth],
+            ["Reg. Year (yy)", data.registration ? data.registration.shortYear : "—"],
+            ["Reg. Month", data.registration ? data.registration.month : "— (month not 1–12)"],
             ["Entity Type", data.legalEntityType],
             ["Attribute", data.legalEntityAttribute || "—"],
           ];

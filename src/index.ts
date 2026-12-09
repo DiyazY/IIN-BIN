@@ -5,11 +5,13 @@ export type {
   LegalEntityType,
   LegalEntityAttribute,
   IINData,
-  ResidentIINData,
-  NonResidentIINData,
-  Residency,
+  IINKind,
+  Birth,
+  EncodedIINData,
+  UnencodedIINData,
   IINBINErrorCode,
   BINData,
+  BINRegistration,
   ParseResult,
 } from "./types";
 export { IINBINError } from "./types";

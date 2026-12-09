@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { parse, isValid, validate } from "./parse";
 import { IINBINError } from "./types";
-import type { ParseResult, ResidentIINData } from "./types";
+import type { ParseResult, EncodedIINData } from "./types";
 
-function assertResident(r: ParseResult): asserts r is ResidentIINData {
-  if (r.type !== "IIN" || r.residency !== "resident") {
-    throw new Error(`expected a resident IIN, got ${JSON.stringify(r)}`);
+function assertEncoded(r: ParseResult): asserts r is EncodedIINData {
+  if (r.type !== "IIN" || r.kind !== "encoded") {
+    throw new Error(`expected an encoded IIN, got ${JSON.stringify(r)}`);
   }
 }
 
@@ -81,55 +81,47 @@ describe("parse", () => {
 
   describe("IIN parsing", () => {
     it("parses a valid male IIN (20th century)", () => {
-      const result = parse("780421334966");
-      expect(result.type).toBe("IIN");
-      expect(result.value).toBe("780421334966");
-      assertResident(result);
-      expect(result.gender).toBe("male");
-      expect(result.birthYear).toBe(1978);
-      expect(result.birthMonth).toBe(4);
-      expect(result.birthDay).toBe(21);
-      expect(result.birthDate).toEqual(new Date(Date.UTC(1978, 3, 21)));
-      expect(result.registrationNumber).toBe("3496");
+      expect(parse("780421334966")).toStrictEqual({
+        value: "780421334966",
+        type: "IIN",
+        kind: "encoded",
+        gender: "male",
+        birth: {
+          date: new Date(Date.UTC(1978, 3, 21)),
+          year: 1978,
+          month: 4,
+          day: 21,
+        },
+        registrationNumber: "3496",
+      });
     });
 
     it("parses a valid female IIN (even 7th digit)", () => {
       // 900910461678: 7th digit = 4 (even = female, 20th century)
       const result = parse("900910461678");
-      expect(result.type).toBe("IIN");
-      assertResident(result);
+      assertEncoded(result);
       expect(result.gender).toBe("female");
-      expect(result.birthYear).toBe(1990);
-      expect(result.birthMonth).toBe(9);
-      expect(result.birthDay).toBe(10);
+      expect(result.birth).toMatchObject({ year: 1990, month: 9, day: 10 });
     });
 
     it("detects 21st century birth (7th digit = 5)", () => {
-      // 050101500139: 7th digit = 5 (odd = male, 21st century)
       const result = parse("050101500139");
-      expect(result.type).toBe("IIN");
-      assertResident(result);
-      expect(result.birthYear).toBe(2005);
-      expect(result.birthMonth).toBe(1);
-      expect(result.birthDay).toBe(1);
+      assertEncoded(result);
       expect(result.gender).toBe("male");
+      expect(result.birth).toMatchObject({ year: 2005, month: 1, day: 1 });
     });
 
     it("detects 19th century birth (7th digit = 2)", () => {
-      // 990101200106: 7th digit = 2 (even = female, 19th century)
       const result = parse("990101200106");
-      expect(result.type).toBe("IIN");
-      assertResident(result);
-      expect(result.birthYear).toBe(1899);
-      expect(result.birthMonth).toBe(1);
-      expect(result.birthDay).toBe(1);
+      assertEncoded(result);
       expect(result.gender).toBe("female");
+      expect(result.birth).toMatchObject({ year: 1899, month: 1, day: 1 });
     });
   });
 
-  describe("IIN residency", () => {
+  describe("IIN kind", () => {
     it.each([
-      // value,         7th digit, gender,   birthYear
+      // value,         7th digit, gender,   birth year
       ["850612100000", 1, "male", 1885],
       ["990101200106", 2, "female", 1899],
       ["780421334966", 3, "male", 1978],
@@ -137,12 +129,12 @@ describe("parse", () => {
       ["050101500139", 5, "male", 2005],
       ["080315600006", 6, "female", 2008],
     ] as const)(
-      "decodes %s (7th digit %i) as resident %s born %i",
-      (value, _digit, gender, birthYear) => {
+      "decodes %s (7th digit %i) as encoded %s born %i",
+      (value, _digit, gender, year) => {
         const result = parse(value);
-        assertResident(result);
+        assertEncoded(result);
         expect(result.gender).toBe(gender);
-        expect(result.birthYear).toBe(birthYear);
+        expect(result.birth?.year).toBe(year);
       },
     );
 
@@ -151,7 +143,7 @@ describe("parse", () => {
       expect(parse("850315010007")).toStrictEqual({
         value: "850315010007",
         type: "IIN",
-        residency: "foreign",
+        kind: "foreign",
         registrationNumber: "1000",
       });
     });
@@ -161,12 +153,12 @@ describe("parse", () => {
       ["880611800005", "0000"],
       ["770101900006", "0000"],
     ])(
-      "accepts IIN %s with undocumented 7th digit (7-9) as unknown residency",
+      "accepts IIN %s with undocumented 7th digit (7-9) as unknown kind",
       (value, registrationNumber) => {
         expect(parse(value)).toStrictEqual({
           value,
           type: "IIN",
-          residency: "unknown",
+          kind: "unknown",
           registrationNumber,
         });
       },
@@ -180,58 +172,69 @@ describe("parse", () => {
   describe("IIN with a date that does not exist", () => {
     // Since decree №853 (26.08.2013) the IIN digits are not required to
     // match personal data, so a non-existent date is not a validation error.
-    it("accepts month 13 and returns null birth fields", () => {
-      const result = parse("911301300009");
-      expect(result.type).toBe("IIN");
-      assertResident(result);
-      expect(result.gender).toBe("male");
-      expect(result.birthDate).toBeNull();
-      expect(result.birthYear).toBeNull();
-      expect(result.birthMonth).toBeNull();
-      expect(result.birthDay).toBeNull();
+    it("accepts month 13 and returns birth: null", () => {
+      expect(parse("911301300009")).toStrictEqual({
+        value: "911301300009",
+        type: "IIN",
+        kind: "encoded",
+        gender: "male",
+        birth: null,
+        registrationNumber: "0000",
+      });
     });
 
-    it("accepts February 30 and returns null birth fields", () => {
+    it("accepts February 30 and returns birth: null", () => {
       const result = parse("900230400005");
-      assertResident(result);
+      assertEncoded(result);
       expect(result.gender).toBe("female");
-      expect(result.birthDate).toBeNull();
-      expect(result.birthYear).toBeNull();
-      expect(result.birthMonth).toBeNull();
-      expect(result.birthDay).toBeNull();
+      expect(result.birth).toBeNull();
     });
 
-    it("accepts month 00 and returns a null birth date", () => {
+    it("accepts month 00 and returns birth: null", () => {
       const result = parse("900001300003");
-      assertResident(result);
-      expect(result.birthDate).toBeNull();
+      assertEncoded(result);
+      expect(result.birth).toBeNull();
     });
 
     it("uses the decoded century for leap years: 1900-02-29 does not exist", () => {
       const result = parse("000229400001");
-      assertResident(result);
-      expect(result.birthDate).toBeNull();
+      assertEncoded(result);
+      expect(result.birth).toBeNull();
     });
 
     it("uses the decoded century for leap years: 2000-02-29 exists", () => {
       const result = parse("000229600004");
-      assertResident(result);
-      expect(result.birthDate).toEqual(new Date(Date.UTC(2000, 1, 29)));
+      assertEncoded(result);
+      expect(result.birth?.date).toEqual(new Date(Date.UTC(2000, 1, 29)));
     });
   });
 
   describe("BIN parsing", () => {
     it("parses a valid resident BIN (head-office)", () => {
-      const result = parse("141240011786");
-      expect(result.type).toBe("BIN");
-      expect(result.value).toBe("141240011786");
-      if (result.type === "BIN") {
-        expect(result.registrationYear).toBe(14);
-        expect(result.registrationMonth).toBe(12);
-        expect(result.legalEntityType).toBe("resident");
-        expect(result.legalEntityAttribute).toBe("head-office");
-      }
+      expect(parse("141240011786")).toStrictEqual({
+        value: "141240011786",
+        type: "BIN",
+        registration: { shortYear: 14, month: 12 },
+        legalEntityType: "resident",
+        legalEntityAttribute: "head-office",
+      });
     });
+
+    it.each([
+      ["140040000007", "month 00"],
+      ["141340000000", "month 13"],
+    ])(
+      "accepts BIN %s (%s) and returns registration: null",
+      (value) => {
+        const result = parse(value);
+        expect(result.type).toBe("BIN");
+        if (result.type === "BIN") {
+          expect(result.registration).toBeNull();
+          expect(result.legalEntityType).toBe("resident");
+        }
+        expect(isValid(value)).toBe(true);
+      },
+    );
 
     it("identifies non-resident entity type", () => {
       // 160550000836: 5th digit = 5 (non-resident)

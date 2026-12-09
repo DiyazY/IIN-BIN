@@ -8,11 +8,13 @@ import { describe, it, expectTypeOf } from "vitest";
 import { parse } from "./index";
 import type {
   BINData,
+  BINRegistration,
+  Birth,
+  EncodedIINData,
   IINBINErrorCode,
   IINData,
-  ResidentIINData,
-  NonResidentIINData,
-  Residency,
+  IINKind,
+  UnencodedIINData,
 } from "./index";
 
 describe("public types", () => {
@@ -21,32 +23,39 @@ describe("public types", () => {
 
     if (result.type === "IIN") {
       expectTypeOf(result).toEqualTypeOf<IINData>();
-      expectTypeOf(result.residency).toEqualTypeOf<Residency>();
+      expectTypeOf(result.kind).toEqualTypeOf<IINKind>();
 
-      // Personal data is only reachable after narrowing on residency
-      // @ts-expect-error gender does not exist on NonResidentIINData
+      // Personal data is only reachable after narrowing on kind
+      // @ts-expect-error gender does not exist on UnencodedIINData
       void result.gender;
 
-      if (result.residency === "resident") {
-        expectTypeOf(result).toEqualTypeOf<ResidentIINData>();
-        expectTypeOf(result.birthDate).toEqualTypeOf<Date | null>();
-        expectTypeOf(result.birthYear).toEqualTypeOf<number | null>();
+      if (result.kind === "encoded") {
+        expectTypeOf(result).toEqualTypeOf<EncodedIINData>();
+        expectTypeOf(result.birth).toEqualTypeOf<Birth | null>();
+        // One null check unlocks every birth field
+        if (result.birth) {
+          expectTypeOf(result.birth.date).toEqualTypeOf<Date>();
+          expectTypeOf(result.birth.year).toEqualTypeOf<number>();
+        }
       } else {
-        expectTypeOf(result).toEqualTypeOf<NonResidentIINData>();
+        expectTypeOf(result).toEqualTypeOf<UnencodedIINData>();
       }
 
       // Results are read-only
       // @ts-expect-error value is readonly
       result.value = "000000000000";
+    } else {
+      expectTypeOf(result.registration).toEqualTypeOf<BINRegistration | null>();
     }
 
     // Every result field is readonly
-    expectTypeOf<ResidentIINData>().toEqualTypeOf<Readonly<ResidentIINData>>();
-    expectTypeOf<NonResidentIINData>().toEqualTypeOf<
-      Readonly<NonResidentIINData>
-    >();
+    expectTypeOf<EncodedIINData>().toEqualTypeOf<Readonly<EncodedIINData>>();
+    expectTypeOf<UnencodedIINData>().toEqualTypeOf<Readonly<UnencodedIINData>>();
+    expectTypeOf<Birth>().toEqualTypeOf<Readonly<Birth>>();
     expectTypeOf<BINData>().toEqualTypeOf<Readonly<BINData>>();
+    expectTypeOf<BINRegistration>().toEqualTypeOf<Readonly<BINRegistration>>();
 
+    expectTypeOf<IINKind>().toEqualTypeOf<"encoded" | "foreign" | "unknown">();
     expectTypeOf<IINBINErrorCode>().toEqualTypeOf<
       "INVALID_TYPE" | "INVALID_LENGTH" | "INVALID_CHARACTERS" | "INVALID_CHECKSUM"
     >();
