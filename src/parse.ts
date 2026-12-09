@@ -4,11 +4,13 @@ import type {
   LegalEntityType,
   LegalEntityAttribute,
   IINData,
-  ResidentIINData,
-  NonResidentIINData,
+  IINKind,
+  Birth,
+  EncodedIINData,
+  UnencodedIINData,
   BINData,
+  BINRegistration,
   ParseResult,
-  Residency,
 } from "./types";
 import { IINBINError } from "./types";
 
@@ -44,13 +46,13 @@ function getGender(seventhDigit: number): Gender {
   return seventhDigit % 2 === 1 ? "male" : "female";
 }
 
-function getResidency(seventhDigit: number): Residency {
-  if (seventhDigit >= 1 && seventhDigit <= 6) return "resident";
+function getKind(seventhDigit: number): IINKind {
+  if (seventhDigit >= 1 && seventhDigit <= 6) return "encoded";
   if (seventhDigit === 0) return "foreign";
-  return "unknown";
+  return "undocumented";
 }
 
-/** Century prefix for a resident IIN (7th digit 1–6): 1-2 → 18, 3-4 → 19, 5-6 → 20. */
+/** Century prefix for an encoded IIN (7th digit 1–6): 1-2 → 18, 3-4 → 19, 5-6 → 20. */
 function getBirthCentury(seventhDigit: number): number {
   return 17 + Math.ceil(seventhDigit / 2);
 }
@@ -60,7 +62,7 @@ function getBirthCentury(seventhDigit: number): number {
  * A non-existent date is not an error: IIN digits are not required
  * to match personal data (decree №853, 26.08.2013).
  */
-function decodeBirthDate(value: string, seventhDigit: number): Date | null {
+function decodeBirth(value: string, seventhDigit: number): Birth | null {
   const year =
     getBirthCentury(seventhDigit) * 100 + parseInt(value.substring(0, 2), 10);
   const month = parseInt(value.substring(2, 4), 10);
@@ -74,34 +76,30 @@ function decodeBirthDate(value: string, seventhDigit: number): Date | null {
     date.getUTCMonth() === month - 1 &&
     date.getUTCDate() === day;
 
-  return exists ? date : null;
+  return exists ? { year, month, day } : null;
 }
 
 function parseIIN(value: string, seventhDigit: number): IINData {
   const registrationNumber = value.substring(7, 11);
-  const residency = getResidency(seventhDigit);
+  const kind = getKind(seventhDigit);
 
-  if (residency !== "resident") {
+  if (kind !== "encoded") {
     return {
       value,
       type: "IIN",
-      residency,
+      kind,
       registrationNumber,
-    } satisfies NonResidentIINData;
+    } satisfies UnencodedIINData;
   }
 
-  const birthDate = decodeBirthDate(value, seventhDigit);
   return {
     value,
     type: "IIN",
-    residency,
+    kind,
     gender: getGender(seventhDigit),
-    birthDate,
-    birthYear: birthDate ? birthDate.getUTCFullYear() : null,
-    birthMonth: birthDate ? birthDate.getUTCMonth() + 1 : null,
-    birthDay: birthDate ? birthDate.getUTCDate() : null,
+    birth: decodeBirth(value, seventhDigit),
     registrationNumber,
-  } satisfies ResidentIINData;
+  } satisfies EncodedIINData;
 }
 
 function getLegalEntityType(fifthDigit: number): LegalEntityType {
@@ -136,11 +134,18 @@ function getLegalEntityAttribute(
   }
 }
 
+/** Decode a BIN's registration date, or `null` if the month is not 1–12. */
+function decodeRegistration(value: string): BINRegistration | null {
+  const shortYear = parseInt(value.substring(0, 2), 10);
+  const month = parseInt(value.substring(2, 4), 10);
+  return month >= 1 && month <= 12 ? { shortYear, month } : null;
+}
+
 /**
  * Parse and validate a Kazakhstan IIN or BIN string.
  *
  * Only length, digits and checksum decide validity. Decoded IIN
- * fields are informational: see {@link ResidentIINData}.
+ * fields are informational: see {@link EncodedIINData}.
  *
  * @param value - A 12-digit IIN or BIN string
  * @returns Parsed data — either `IINData` or `BINData` depending on the type
@@ -149,12 +154,12 @@ function getLegalEntityAttribute(
  * @example
  * ```ts
  * const result = parse("780421334966");
- * if (result.type === "IIN" && result.residency === "resident") {
- *   console.log(result.gender);    // "male"
- *   console.log(result.birthDate); // Date, or null if the encoded date does not exist
+ * if (result.type === "IIN" && result.kind === "encoded") {
+ *   console.log(result.gender);      // "male"
+ *   console.log(result.birth?.year); // 1978; birth is null if the encoded date does not exist
  * }
  *
- * parse("850315010007"); // { type: "IIN", residency: "foreign", ... }
+ * parse("850315010007"); // { type: "IIN", kind: "foreign", ... }
  * ```
  */
 export function parse(value: string): ParseResult {
@@ -188,15 +193,10 @@ export function parse(value: string): ParseResult {
     return parseIIN(value, digits[6]);
   }
 
-  // BIN
-  const regYear = parseInt(value.substring(0, 2), 10);
-  const regMonth = parseInt(value.substring(2, 4), 10);
-
   return {
     value,
     type: "BIN",
-    registrationYear: regYear,
-    registrationMonth: regMonth,
+    registration: decodeRegistration(value),
     legalEntityType: getLegalEntityType(digits[4]),
     legalEntityAttribute: getLegalEntityAttribute(digits[5]),
   } satisfies BINData;

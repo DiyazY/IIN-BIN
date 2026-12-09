@@ -9,7 +9,7 @@ Validate and parse Kazakhstan **IIN** (Individual Identification Number) and **B
 - Full checksum validation (two-stage mod-11 algorithm)
 - Automatic IIN vs BIN detection
 - **IIN**: detects foreign-citizen IINs; extracts gender, birth date, registration number
-- **BIN**: extracts registration date, legal entity type, structural attribute
+- **BIN**: extracts registration year/month, legal entity type, structural attribute
 - TypeScript-first with full type definitions
 - Zero dependencies
 - ESM and CommonJS support
@@ -30,26 +30,22 @@ import { parse } from "iin-bin";
 const result = parse("780421334966");
 
 if (result.type === "IIN") {
-  result.residency; // "resident" | "foreign" | "unknown"
+  result.kind; // "encoded" | "foreign" | "undocumented"
   result.registrationNumber; // "3496"
 
-  if (result.residency === "resident") {
+  if (result.kind === "encoded") {
     result.gender; // "male"
-    result.birthDate; // Date(1978-04-21) — or null if the encoded date does not exist
-    result.birthYear; // 1978
-    result.birthMonth; // 4
-    result.birthDay; // 21
+    result.birth; // { year: 1978, month: 4, day: 21 } — or null if the encoded date does not exist
   }
 }
 
 parse("850315010007");
-// { value: "850315010007", type: "IIN", residency: "foreign", registrationNumber: "1000" }
+// { value: "850315010007", type: "IIN", kind: "foreign", registrationNumber: "1000" }
 
 const bin = parse("141240011786");
 
 if (bin.type === "BIN") {
-  bin.registrationYear; // 14
-  bin.registrationMonth; // 12
+  bin.registration; // { shortYear: 14, month: 12 } — or null if the encoded month is not 1–12
   bin.legalEntityType; // "resident"
   bin.legalEntityAttribute; // "head-office"
 }
@@ -76,9 +72,10 @@ An IIN/BIN is **valid** when it has 12 digits and passes the mod-11 checksum. Th
 
 The decoded IIN fields (gender, birth date) are **informational only**. Since government decree №853 (26.08.2013) the IIN digits are not required to match the holder's real data, and a mismatch is not an error ([source](https://ru.wikipedia.org/wiki/%D0%98%D0%BD%D0%B4%D0%B8%D0%B2%D0%B8%D0%B4%D1%83%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B9_%D0%B8%D0%B4%D0%B5%D0%BD%D1%82%D0%B8%D1%84%D0%B8%D0%BA%D0%B0%D1%86%D0%B8%D0%BE%D0%BD%D0%BD%D1%8B%D0%B9_%D0%BD%D0%BE%D0%BC%D0%B5%D1%80), quoting the Ministries of Justice and Internal Affairs). So:
 
-- IINs with a non-existent encoded date (e.g. month 13) are valid; their birth fields are `null`.
+- IINs with a non-existent encoded date (e.g. month 13) are valid; their `birth` is `null`.
 - IINs of foreign citizens (7th digit `0`) are valid and carry no gender or birth date.
-- IINs with an undocumented 7th digit (`7`–`9`) are valid, with `residency: "unknown"`.
+- IINs with an undocumented 7th digit (`7`–`9`) are valid, with `kind: "undocumented"`.
+- BINs with an encoded month outside 1–12 are valid; their `registration` is `null`. The registration year is only two digits (`shortYear`), because the century isn't encoded.
 
 Don't use the decoded fields to check someone's identity.
 
@@ -86,11 +83,11 @@ Don't use the decoded fields to check someone's identity.
 
 IIN vs BIN is decided by the 5th digit (`0`–`3` → IIN, `4`–`9` → BIN). That digit is also the tens digit of the IIN's encoded day, so an IIN encoding day 40 or later is reported as a BIN.
 
-| 7th digit | `residency`  | Decoded fields                          |
-| --------- | ------------ | --------------------------------------- |
-| 1–6       | `"resident"` | gender, birth date (century from digit) |
-| 0         | `"foreign"`  | —                                       |
-| 7–9       | `"unknown"`  | —                                       |
+| 7th digit | `kind`           | Decoded fields                          |
+| --------- | ---------------- | --------------------------------------- |
+| 1–6       | `"encoded"`      | gender, birth date (century from digit) |
+| 0         | `"foreign"`      | —                                       |
+| 7–9       | `"undocumented"` | —                                       |
 
 ## API
 
@@ -121,35 +118,38 @@ The union is exported as `IINBINErrorCode`. `isValid` and `validate` only catch 
 
 ### Types
 
-All result fields are `readonly`. Union values (`Residency`, `LegalEntityType`, `LegalEntityAttribute`, `IINBINErrorCode`) may gain members in minor releases, so keep a `default` branch when switching on them. Exported types: `ParseResult`, `IINData`, `ResidentIINData`, `NonResidentIINData`, `BINData`, `Residency`, `Gender`, `LegalEntityType`, `LegalEntityAttribute`, `IdType`, `IINBINErrorCode`.
+All result fields are `readonly`. Union values (`IINKind`, `LegalEntityType`, `LegalEntityAttribute`, `IINBINErrorCode`) may gain members in minor releases, so keep a `default` branch when switching on them. Exported types: `ParseResult`, `IINData`, `EncodedIINData`, `UnencodedIINData`, `Birth`, `BINData`, `BINRegistration`, `IINKind`, `Gender`, `LegalEntityType`, `LegalEntityAttribute`, `IdType`, `IINBINErrorCode`.
 
 ```ts
-type IINData = ResidentIINData | NonResidentIINData;
+type IINData = EncodedIINData | UnencodedIINData;
 
-type ResidentIINData = {
+type EncodedIINData = {
   readonly value: string;
   readonly type: "IIN";
-  readonly residency: "resident";
+  readonly kind: "encoded";
   readonly gender: "male" | "female";
-  readonly birthDate: Date | null; // null when the encoded date does not exist
-  readonly birthYear: number | null;
-  readonly birthMonth: number | null;
-  readonly birthDay: number | null;
+  readonly birth: Birth | null; // null when the encoded date does not exist
   readonly registrationNumber: string;
 };
 
-type NonResidentIINData = {
+// Need a Date? new Date(Date.UTC(year, month - 1, day))
+type Birth = {
+  readonly year: number;
+  readonly month: number; // 1–12
+  readonly day: number;
+};
+
+type UnencodedIINData = {
   readonly value: string;
   readonly type: "IIN";
-  readonly residency: "foreign" | "unknown";
+  readonly kind: "foreign" | "undocumented";
   readonly registrationNumber: string;
 };
 
 type BINData = {
   readonly value: string;
   readonly type: "BIN";
-  readonly registrationYear: number;
-  readonly registrationMonth: number;
+  readonly registration: BINRegistration | null; // null when the encoded month is not 1–12
   readonly legalEntityType:
     | "resident"
     | "non-resident"
@@ -163,7 +163,45 @@ type BINData = {
     | "peasant-farming"
     | null;
 };
+
+type BINRegistration = {
+  readonly shortYear: number; // last two digits, e.g. 14; the century is not encoded
+  readonly month: number; // 1–12
+};
 ```
+
+## Migrating from 3.x to 4.0
+
+4.0 changes only the shape of parse results; what counts as valid is unchanged.
+
+| 3.x                                                    | 4.0                                                   |
+| ------------------------------------------------------ | ----------------------------------------------------- |
+| `result.residency`                                     | `result.kind`                                         |
+| `"resident"`                                           | `"encoded"`                                           |
+| `ResidentIINData` / `NonResidentIINData` / `Residency` | `EncodedIINData` / `UnencodedIINData` / `IINKind`     |
+| `birthYear`, `birthMonth`, `birthDay`                  | `birth?.year`, `birth?.month`, `birth?.day`           |
+| `birthDate`                                            | removed; build it from `birth` (see below)            |
+| `"unknown"` (7th digit 7–9)                            | `"undocumented"`                                      |
+| `registrationYear`, `registrationMonth` (BIN)          | `registration?.shortYear`, `registration?.month`      |
+
+```ts
+// 3.x
+if (r.type === "IIN" && r.residency === "resident" && r.birthDate) {
+  use(r.birthYear);
+}
+// 4.0
+if (r.type === "IIN" && r.kind === "encoded" && r.birth) {
+  use(r.birth.year);
+}
+```
+
+- **`"resident"` was renamed** because it suggested legal residency. It only ever meant that the 7th digit encodes century and gender.
+- **The birth fields are one `birth` object**, `null` when the encoded date doesn't exist, so one check covers all of them.
+- **`birthDate` was removed.** It duplicated year/month/day, turned into a string after a JSON round trip, and its UTC midnight displayed as the previous day west of UTC. If you need a `Date`: `new Date(Date.UTC(b.year, b.month - 1, b.day))`.
+- **`"unknown"` is now `"undocumented"`:** the value means the 7th digit (7–9) has no documented meaning, not that parsing failed.
+- **BIN registration is validated:** a month outside 1–12 gives `registration: null`, so the year isn't available for those BINs either (3.x returned both unchecked). The year is named `shortYear` because only its last two digits are encoded.
+- **Plain JavaScript gets no error for the old names:** `r.residency`, `r.birthDate`, `r.birthYear`, `r.birthMonth`, `r.birthDay`, `r.registrationYear` and `r.registrationMonth` now read as `undefined`, so a check like `r.residency === "resident"` silently becomes `false`. The same goes for `r.kind === "unknown"`. Search your code for these names.
+- **New exported types:** `EncodedIINData`, `UnencodedIINData`, `IINKind`, `Birth`, `BINRegistration`.
 
 ## Migrating from 2.x to 3.0
 
@@ -196,20 +234,14 @@ Pushing a `vX.Y.Z` tag runs the [Release workflow](.github/workflows/release.yml
 
 **One-time setup** (npmjs.com, needs a maintainer login): `iin-bin` → Settings → Trusted Publisher → GitHub Actions, with user `DiyazY`, repository `IIN-BIN`, workflow `release.yml` and no environment. The fields are case-sensitive and npm doesn't check them until the first publish; a configuration that hasn't published within 2 days expires. The workflow then publishes with an OIDC token instead of an `NPM_TOKEN` secret, and npm adds provenance. Afterwards, consider Settings → Publishing access → "Require two-factor authentication and disallow tokens".
 
-**First release (3.0.0):** `package.json` already has the version, so only tag it:
-
-```bash
-git switch master && git pull
-git tag -a v3.0.0 -m v3.0.0
-git push origin v3.0.0
-```
-
-**Later releases**, from an up-to-date, clean `master`:
+**Releasing**, from an up-to-date, clean `master`:
 
 ```bash
 npm version patch          # fix; minor = new feature; major = breaking change
 git push --atomic --follow-tags
 ```
+
+If `package.json` already has the new version (e.g. it was bumped in the PR), tag it instead: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`.
 
 `npm version` bumps `package.json`, commits and creates an annotated tag. `--follow-tags` pushes only annotated tags, so a tag made with plain `git tag vX.Y.Z` would not be pushed. `--atomic` keeps the tag from being pushed if the branch push is rejected.
 

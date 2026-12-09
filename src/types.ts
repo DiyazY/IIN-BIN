@@ -20,15 +20,24 @@ export type LegalEntityAttribute =
   | "peasant-farming";
 
 /**
- * Residency marker derived from the 7th digit of an IIN:
- * - `"resident"` — 1–6, the digit encodes century and gender
- * - `"foreign"`  — 0, issued to foreign citizens
- * - `"unknown"`  — 7–9, not documented; still a valid IIN
- *
- * `"resident"` only means "century and gender are encoded"; it says
- * nothing about legal residency or citizenship.
+ * What the 7th digit of an IIN says:
+ * - `"encoded"` — 1–6, the digit encodes the birth century and gender
+ * - `"foreign"` — 0, issued to foreign citizens
+ * - `"undocumented"` — 7–9, no documented meaning; still a valid IIN
  */
-export type Residency = "resident" | "foreign" | "unknown";
+export type IINKind = "encoded" | "foreign" | "undocumented";
+
+/**
+ * Birth date encoded in an IIN; always a date that exists.
+ * Need a `Date`? `new Date(Date.UTC(year, month - 1, day))`.
+ */
+export interface Birth {
+  readonly year: number;
+  /** 1–12 */
+  readonly month: number;
+  /** 1–31 */
+  readonly day: number;
+}
 
 interface IINBase {
   readonly value: string;
@@ -41,32 +50,37 @@ interface IINBase {
  *
  * The decoded fields are informational only: since government decree
  * №853 (26.08.2013) IIN digits are not required to match the holder's
- * real birth date or gender. Birth fields are `null` when the encoded
- * date does not exist (e.g. month 13).
+ * real birth date or gender. `birth` is `null` when the encoded date
+ * does not exist (e.g. month 13).
  */
-export interface ResidentIINData extends IINBase {
-  readonly residency: "resident";
+export interface EncodedIINData extends IINBase {
+  readonly kind: "encoded";
   readonly gender: Gender;
-  readonly birthDate: Date | null;
-  readonly birthYear: number | null;
-  readonly birthMonth: number | null;
-  readonly birthDay: number | null;
+  readonly birth: Birth | null;
 }
 
 /** IIN with a 7th digit of 0 (foreign citizen) or 7–9 (undocumented). No personal data is decoded. */
-export interface NonResidentIINData extends IINBase {
-  readonly residency: "foreign" | "unknown";
+export interface UnencodedIINData extends IINBase {
+  readonly kind: "foreign" | "undocumented";
 }
 
 /** Parsed result for an IIN (individual) */
-export type IINData = ResidentIINData | NonResidentIINData;
+export type IINData = EncodedIINData | UnencodedIINData;
+
+/** Registration date encoded in the first four digits of a BIN */
+export interface BINRegistration {
+  /** Last two digits of the registration year, e.g. `14`; the century is not encoded */
+  readonly shortYear: number;
+  /** 1–12 */
+  readonly month: number;
+}
 
 /** Parsed result for a BIN (business) */
 export interface BINData {
   readonly value: string;
   readonly type: "BIN";
-  readonly registrationYear: number;
-  readonly registrationMonth: number;
+  /** `null` when the encoded month is not 1–12; informational, like decoded IIN fields */
+  readonly registration: BINRegistration | null;
   readonly legalEntityType: LegalEntityType;
   readonly legalEntityAttribute: LegalEntityAttribute | null;
 }
