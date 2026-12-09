@@ -226,12 +226,13 @@ describe("parse", () => {
     ])(
       "accepts BIN %s (%s) and returns registration: null",
       (value) => {
-        const result = parse(value);
-        expect(result.type).toBe("BIN");
-        if (result.type === "BIN") {
-          expect(result.registration).toBeNull();
-          expect(result.legalEntityType).toBe("resident");
-        }
+        expect(parse(value)).toStrictEqual({
+          value,
+          type: "BIN",
+          registration: null,
+          legalEntityType: "resident",
+          legalEntityAttribute: "head-office",
+        });
         expect(isValid(value)).toBe(true);
       },
     );

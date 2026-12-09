@@ -29,11 +29,12 @@ export type IINKind = "encoded" | "foreign" | "unknown";
 
 /** Birth date encoded in an IIN. All fields describe the same date. */
 export interface Birth {
-  /** UTC midnight of the encoded date */
+  /** UTC midnight of the encoded date; a new `Date` per parse. `JSON.stringify` turns it into an ISO string. */
   readonly date: Date;
   readonly year: number;
   /** 1–12 */
   readonly month: number;
+  /** 1–31 */
   readonly day: number;
 }
 

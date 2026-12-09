@@ -195,7 +195,9 @@ if (r.type === "IIN" && r.kind === "encoded" && r.birth) {
 
 - **`"resident"` was renamed** because it suggested legal residency. It only ever meant that the 7th digit encodes century and gender.
 - **The four birth fields are one `birth` object**, `null` when the encoded date doesn't exist, so one check covers all of them.
-- **BIN registration is validated:** a month outside 1–12 gives `registration: null` (3.x returned it unchecked). The year is named `shortYear` because only its last two digits are encoded.
+- **BIN registration is validated:** a month outside 1–12 gives `registration: null`, so the year isn't available for those BINs either (3.x returned both unchecked). The year is named `shortYear` because only its last two digits are encoded.
+- **Plain JavaScript gets no error for the old names:** `r.residency`, `r.birthDate`, `r.birthYear`, `r.birthMonth`, `r.birthDay`, `r.registrationYear` and `r.registrationMonth` now read as `undefined`, so a check like `r.residency === "resident"` silently becomes `false`. Search your code for these names.
+- **New exported types:** `EncodedIINData`, `UnencodedIINData`, `IINKind`, `Birth`, `BINRegistration`.
 
 ## Migrating from 2.x to 3.0
 
@@ -228,20 +230,14 @@ Pushing a `vX.Y.Z` tag runs the [Release workflow](.github/workflows/release.yml
 
 **One-time setup** (npmjs.com, needs a maintainer login): `iin-bin` → Settings → Trusted Publisher → GitHub Actions, with user `DiyazY`, repository `IIN-BIN`, workflow `release.yml` and no environment. The fields are case-sensitive and npm doesn't check them until the first publish; a configuration that hasn't published within 2 days expires. The workflow then publishes with an OIDC token instead of an `NPM_TOKEN` secret, and npm adds provenance. Afterwards, consider Settings → Publishing access → "Require two-factor authentication and disallow tokens".
 
-**First release (3.0.0):** `package.json` already has the version, so only tag it:
-
-```bash
-git switch master && git pull
-git tag -a v3.0.0 -m v3.0.0
-git push origin v3.0.0
-```
-
-**Later releases**, from an up-to-date, clean `master`:
+**Releasing**, from an up-to-date, clean `master`:
 
 ```bash
 npm version patch          # fix; minor = new feature; major = breaking change
 git push --atomic --follow-tags
 ```
+
+If `package.json` already has the new version (e.g. it was bumped in the PR), tag it instead: `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`.
 
 `npm version` bumps `package.json`, commits and creates an annotated tag. `--follow-tags` pushes only annotated tags, so a tag made with plain `git tag vX.Y.Z` would not be pushed. `--atomic` keeps the tag from being pushed if the branch push is rejected.
 
