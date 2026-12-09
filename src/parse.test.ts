@@ -87,7 +87,6 @@ describe("parse", () => {
         kind: "encoded",
         gender: "male",
         birth: {
-          date: new Date(Date.UTC(1978, 3, 21)),
           year: 1978,
           month: 4,
           day: 21,
@@ -153,12 +152,12 @@ describe("parse", () => {
       ["880611800005", "0000"],
       ["770101900006", "0000"],
     ])(
-      "accepts IIN %s with undocumented 7th digit (7-9) as unknown kind",
+      "accepts IIN %s with undocumented 7th digit (7-9) as undocumented kind",
       (value, registrationNumber) => {
         expect(parse(value)).toStrictEqual({
           value,
           type: "IIN",
-          kind: "unknown",
+          kind: "undocumented",
           registrationNumber,
         });
       },
@@ -205,7 +204,7 @@ describe("parse", () => {
     it("uses the decoded century for leap years: 2000-02-29 exists", () => {
       const result = parse("000229600004");
       assertEncoded(result);
-      expect(result.birth?.date).toEqual(new Date(Date.UTC(2000, 1, 29)));
+      expect(result.birth).toStrictEqual({ year: 2000, month: 2, day: 29 });
     });
   });
 

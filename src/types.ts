@@ -23,14 +23,15 @@ export type LegalEntityAttribute =
  * What the 7th digit of an IIN says:
  * - `"encoded"` — 1–6, the digit encodes the birth century and gender
  * - `"foreign"` — 0, issued to foreign citizens
- * - `"unknown"` — 7–9, not documented; still a valid IIN
+ * - `"undocumented"` — 7–9, no documented meaning; still a valid IIN
  */
-export type IINKind = "encoded" | "foreign" | "unknown";
+export type IINKind = "encoded" | "foreign" | "undocumented";
 
-/** Birth date encoded in an IIN. All fields describe the same date. */
+/**
+ * Birth date encoded in an IIN; always a date that exists.
+ * Need a `Date`? `new Date(Date.UTC(year, month - 1, day))`.
+ */
 export interface Birth {
-  /** UTC midnight of the encoded date; a new `Date` per parse. `JSON.stringify` turns it into an ISO string. */
-  readonly date: Date;
   readonly year: number;
   /** 1–12 */
   readonly month: number;
@@ -60,7 +61,7 @@ export interface EncodedIINData extends IINBase {
 
 /** IIN with a 7th digit of 0 (foreign citizen) or 7–9 (undocumented). No personal data is decoded. */
 export interface UnencodedIINData extends IINBase {
-  readonly kind: "foreign" | "unknown";
+  readonly kind: "foreign" | "undocumented";
 }
 
 /** Parsed result for an IIN (individual) */

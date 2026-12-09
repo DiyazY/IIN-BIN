@@ -49,7 +49,7 @@ function getGender(seventhDigit: number): Gender {
 function getKind(seventhDigit: number): IINKind {
   if (seventhDigit >= 1 && seventhDigit <= 6) return "encoded";
   if (seventhDigit === 0) return "foreign";
-  return "unknown";
+  return "undocumented";
 }
 
 /** Century prefix for an encoded IIN (7th digit 1–6): 1-2 → 18, 3-4 → 19, 5-6 → 20. */
@@ -76,7 +76,7 @@ function decodeBirth(value: string, seventhDigit: number): Birth | null {
     date.getUTCMonth() === month - 1 &&
     date.getUTCDate() === day;
 
-  return exists ? { date, year, month, day } : null;
+  return exists ? { year, month, day } : null;
 }
 
 function parseIIN(value: string, seventhDigit: number): IINData {

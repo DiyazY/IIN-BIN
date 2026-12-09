@@ -34,9 +34,11 @@ describe("public types", () => {
         expectTypeOf(result.birth).toEqualTypeOf<Birth | null>();
         // One null check unlocks every birth field
         if (result.birth) {
-          expectTypeOf(result.birth.date).toEqualTypeOf<Date>();
+          expectTypeOf(result.birth.day).toEqualTypeOf<number>();
           expectTypeOf(result.birth.year).toEqualTypeOf<number>();
         }
+        // @ts-expect-error Birth has no date; build one from year/month/day
+        void result.birth?.date;
       } else {
         expectTypeOf(result).toEqualTypeOf<UnencodedIINData>();
       }
@@ -55,7 +57,7 @@ describe("public types", () => {
     expectTypeOf<BINData>().toEqualTypeOf<Readonly<BINData>>();
     expectTypeOf<BINRegistration>().toEqualTypeOf<Readonly<BINRegistration>>();
 
-    expectTypeOf<IINKind>().toEqualTypeOf<"encoded" | "foreign" | "unknown">();
+    expectTypeOf<IINKind>().toEqualTypeOf<"encoded" | "foreign" | "undocumented">();
     expectTypeOf<IINBINErrorCode>().toEqualTypeOf<
       "INVALID_TYPE" | "INVALID_LENGTH" | "INVALID_CHARACTERS" | "INVALID_CHECKSUM"
     >();

@@ -30,12 +30,12 @@ import { parse } from "iin-bin";
 const result = parse("780421334966");
 
 if (result.type === "IIN") {
-  result.kind; // "encoded" | "foreign" | "unknown"
+  result.kind; // "encoded" | "foreign" | "undocumented"
   result.registrationNumber; // "3496"
 
   if (result.kind === "encoded") {
     result.gender; // "male"
-    result.birth; // { date: Date(1978-04-21), year: 1978, month: 4, day: 21 } — or null if the encoded date does not exist
+    result.birth; // { year: 1978, month: 4, day: 21 } — or null if the encoded date does not exist
   }
 }
 
@@ -74,7 +74,7 @@ The decoded IIN fields (gender, birth date) are **informational only**. Since go
 
 - IINs with a non-existent encoded date (e.g. month 13) are valid; their `birth` is `null`.
 - IINs of foreign citizens (7th digit `0`) are valid and carry no gender or birth date.
-- IINs with an undocumented 7th digit (`7`–`9`) are valid, with `kind: "unknown"`.
+- IINs with an undocumented 7th digit (`7`–`9`) are valid, with `kind: "undocumented"`.
 - BINs with an encoded month outside 1–12 are valid; their `registration` is `null`. The registration year is only two digits (`shortYear`), because the century isn't encoded.
 
 Don't use the decoded fields to check someone's identity.
@@ -83,11 +83,11 @@ Don't use the decoded fields to check someone's identity.
 
 IIN vs BIN is decided by the 5th digit (`0`–`3` → IIN, `4`–`9` → BIN). That digit is also the tens digit of the IIN's encoded day, so an IIN encoding day 40 or later is reported as a BIN.
 
-| 7th digit | `kind`      | Decoded fields                          |
-| --------- | ----------- | --------------------------------------- |
-| 1–6       | `"encoded"` | gender, birth date (century from digit) |
-| 0         | `"foreign"` | —                                       |
-| 7–9       | `"unknown"` | —                                       |
+| 7th digit | `kind`           | Decoded fields                          |
+| --------- | ---------------- | --------------------------------------- |
+| 1–6       | `"encoded"`      | gender, birth date (century from digit) |
+| 0         | `"foreign"`      | —                                       |
+| 7–9       | `"undocumented"` | —                                       |
 
 ## API
 
@@ -132,8 +132,8 @@ type EncodedIINData = {
   readonly registrationNumber: string;
 };
 
+// Need a Date? new Date(Date.UTC(year, month - 1, day))
 type Birth = {
-  readonly date: Date; // UTC midnight
   readonly year: number;
   readonly month: number; // 1–12
   readonly day: number;
@@ -142,7 +142,7 @@ type Birth = {
 type UnencodedIINData = {
   readonly value: string;
   readonly type: "IIN";
-  readonly kind: "foreign" | "unknown";
+  readonly kind: "foreign" | "undocumented";
   readonly registrationNumber: string;
 };
 
@@ -179,7 +179,9 @@ type BINRegistration = {
 | `result.residency`                                     | `result.kind`                                         |
 | `"resident"`                                           | `"encoded"`                                           |
 | `ResidentIINData` / `NonResidentIINData` / `Residency` | `EncodedIINData` / `UnencodedIINData` / `IINKind`     |
-| `birthDate`, `birthYear`, `birthMonth`, `birthDay`     | `birth?.date`, `birth?.year`, `birth?.month`, `birth?.day` |
+| `birthYear`, `birthMonth`, `birthDay`                  | `birth?.year`, `birth?.month`, `birth?.day`           |
+| `birthDate`                                            | removed; build it from `birth` (see below)            |
+| `"unknown"` (7th digit 7–9)                            | `"undocumented"`                                      |
 | `registrationYear`, `registrationMonth` (BIN)          | `registration?.shortYear`, `registration?.month`      |
 
 ```ts
@@ -194,9 +196,11 @@ if (r.type === "IIN" && r.kind === "encoded" && r.birth) {
 ```
 
 - **`"resident"` was renamed** because it suggested legal residency. It only ever meant that the 7th digit encodes century and gender.
-- **The four birth fields are one `birth` object**, `null` when the encoded date doesn't exist, so one check covers all of them.
+- **The birth fields are one `birth` object**, `null` when the encoded date doesn't exist, so one check covers all of them.
+- **`birthDate` was removed.** It duplicated year/month/day, turned into a string after a JSON round trip, and its UTC midnight displayed as the previous day west of UTC. If you need a `Date`: `new Date(Date.UTC(b.year, b.month - 1, b.day))`.
+- **`"unknown"` is now `"undocumented"`:** the value means the 7th digit (7–9) has no documented meaning, not that parsing failed.
 - **BIN registration is validated:** a month outside 1–12 gives `registration: null`, so the year isn't available for those BINs either (3.x returned both unchecked). The year is named `shortYear` because only its last two digits are encoded.
-- **Plain JavaScript gets no error for the old names:** `r.residency`, `r.birthDate`, `r.birthYear`, `r.birthMonth`, `r.birthDay`, `r.registrationYear` and `r.registrationMonth` now read as `undefined`, so a check like `r.residency === "resident"` silently becomes `false`. Search your code for these names.
+- **Plain JavaScript gets no error for the old names:** `r.residency`, `r.birthDate`, `r.birthYear`, `r.birthMonth`, `r.birthDay`, `r.registrationYear` and `r.registrationMonth` now read as `undefined`, so a check like `r.residency === "resident"` silently becomes `false`. The same goes for `r.kind === "unknown"`. Search your code for these names.
 - **New exported types:** `EncodedIINData`, `UnencodedIINData`, `IINKind`, `Birth`, `BINRegistration`.
 
 ## Migrating from 2.x to 3.0
