@@ -163,7 +163,7 @@
     <p class="subtitle">Validate and parse Kazakhstan identification numbers</p>
 
     <div class="input-group">
-      <input type="text" id="input" placeholder="Enter 12-digit IIN or BIN" maxlength="12" autofocus>
+      <input type="text" id="input" placeholder="Enter 12-digit IIN or BIN" autofocus>
     </div>
     <div class="error-msg" id="error"></div>
 
@@ -291,7 +291,9 @@
       }
     }
 
-    input.addEventListener("input", () => render(input.value.trim()));
+    // Numbers copied from a document often come with spaces, so there is no maxlength either:
+    // the browser would cut the paste before this runs. The library itself refuses spaces.
+    input.addEventListener("input", () => render(input.value.replace(/\s/g, "")));
     window.tryExample = (val) => { input.value = val; render(val); };
   </script>
 </body>
